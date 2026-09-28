@@ -49,14 +49,9 @@ function ensureRangeInputs(node, index) {
     }
 }
 
-function connectedStackNames(node) {
-    const input = (node.inputs || []).find(item => item.name === "lora_pipe");
-    const link = input?.link != null ? app.graph?.links?.[input.link] : null;
-    const origin = link ? app.graph?.getNodeById(link.origin_id) : null;
-    // During graph restore the node can be created before its link records are
-    // attached. Keep saved row values intact until the connection is visible;
-    // treating that transient state as an empty stack would erase selections.
-    if (!origin) return null;
+function loraNamesFromOrigin(origin, seen = new Set()) {
+    if (!origin || seen.has(origin.id)) return [];
+    seen.add(origin.id);
 
     const names = [];
     for (const item of origin.widgets || []) {
@@ -67,6 +62,33 @@ function connectedStackNames(node) {
             names.push(value.lora);
         }
     }
+    if (names.length) return names;
+
+    // Context Big is a runtime pipe forwarder, not a row editor.  Follow its
+    // local pipe/context inputs so a Sweep connected to Context Big sees the
+    // same candidate rows as a Sweep connected directly to Power Loader.
+    for (const inputName of ["lora_pipe", "base_ctx"]) {
+        const input = (origin.inputs || []).find(item => item.name === inputName);
+        const link = input?.link != null ? app.graph?.links?.[input.link] : null;
+        const upstream = link ? app.graph?.getNodeById(link.origin_id) : null;
+        const upstreamNames = loraNamesFromOrigin(upstream, seen);
+        for (const name of upstreamNames) {
+            if (!names.includes(name)) names.push(name);
+        }
+    }
+    return names;
+}
+
+function connectedStackNames(node) {
+    const input = (node.inputs || []).find(item => item.name === "lora_pipe");
+    const link = input?.link != null ? app.graph?.links?.[input.link] : null;
+    const origin = link ? app.graph?.getNodeById(link.origin_id) : null;
+    // During graph restore the node can be created before its link records are
+    // attached. Keep saved row values intact until the connection is visible;
+    // treating that transient state as an empty stack would erase selections.
+    if (!origin) return null;
+
+    const names = loraNamesFromOrigin(origin);
     return ["None", ...names];
 }
 

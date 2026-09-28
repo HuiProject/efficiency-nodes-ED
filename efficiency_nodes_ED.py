@@ -34,12 +34,14 @@ try:
         EDLoraPipe, EDLoraSweepPlan, EDLoraAxisValue, combine_sweep_stacks,
         generate_sweep_values, stack_fingerprint, normalize_sweep_rows,
         normalize_sweep_axis, normalize_name, format_lora_names,
+        clip_strengths_changed,
     )
 except ImportError:
     from xy_lora_ed import (
         EDLoraPipe, EDLoraSweepPlan, EDLoraAxisValue, combine_sweep_stacks,
         generate_sweep_values, stack_fingerprint, normalize_sweep_rows,
         normalize_sweep_axis, normalize_name, format_lora_names,
+        clip_strengths_changed,
     )
 try:
     from .xy_lora_compat import XYLoraAxisValue, LegacyOverlayAxisValue, get_axis_plan, merge_partial_stack
@@ -162,6 +164,25 @@ def context_2_tuple_ed(ctx, inputs_list=None):
     return context_to_tuple(_all_ed_context_input_output_data, ctx, inputs_list)
 
 
+def _resolve_ed_lora_pipe(value):
+    """Accept an ED pipe directly or a Context Big payload carrying one.
+
+    Context Big's CONTEXT and LORA_PIPE outputs are both useful in a graph,
+    and older saved workflows occasionally linked the context payload into a
+    node that expected the pipe.  Unwrapping the local dictionary is harmless
+    for the canonical typed connection and gives a deterministic diagnostic
+    instead of silently reporting ``none``.
+    """
+    if isinstance(value, EDLoraPipe):
+        return value
+    if isinstance(value, dict):
+        nested = value.get("lora_pipe")
+        if isinstance(nested, EDLoraPipe):
+            return nested
+    nested = getattr(value, "lora_pipe", None)
+    return nested if isinstance(nested, EDLoraPipe) else value
+
+
 class ContextBig_ED:
     """ED-owned Context Big that preserves every ED pipeline field."""
 
@@ -177,11 +198,19 @@ class ContextBig_ED:
     def convert(self, base_ctx=None, **kwargs):
         context = new_context_ed(base_ctx, **kwargs)
         overrides = [key for key, value in kwargs.items() if value is not None]
+        pipe = context.get("lora_pipe")
+        pipe_fp = getattr(pipe, "fingerprint", None)
+        available_names = [
+            str(name).replace("/", "\\").rsplit("\\", 1)[-1]
+            for name in (getattr(pipe, "available_loras", []) or [])
+        ]
         print(
             "[ED-CORE] Context Big "
             f"overrides={overrides or ['base only']} "
             f"raw_prompts={context.get('xy_raw_positive') is not None and context.get('xy_raw_negative') is not None} "
-            f"lora_pipe={context.get('lora_pipe') is not None}"
+            f"lora_pipe={pipe is not None} "
+            f"fingerprint={pipe_fp or 'none'} available_rows={len(available_names)} "
+            f"available_names={available_names}"
         )
         return context_2_tuple_ed(context)
 
@@ -2231,8 +2260,19 @@ class KSampler_ED():
         _, raw_positive, raw_negative, clip_encoder, cnet_stack = context_2_tuple_ed(
             context, ["xy_raw_positive", "xy_raw_negative", "clip_encoder", "cnet_stack"]
         )
-        if raw_positive is None or raw_negative is None:
-            raise ValueError("XY LoRA Sweep ED 缺少 Efficient Loader ED 的原始提示词上下文。")
+        _, existing_positive, existing_negative = context_2_tuple_ed(
+            context, ["positive", "negative"]
+        )
+        raw_prompts_available = raw_positive is not None and raw_negative is not None
+        if not raw_prompts_available and (existing_positive is None or existing_negative is None):
+            raise ValueError(
+                "XY LoRA Sweep ED 没有原始提示词，也没有可复用的 positive/negative conditioning；"
+                "请连接 Context Big ED 的正负 conditioning，或使用 Efficient Loader ED 的 raw prompt 输出。"
+            )
+        print(
+            f"[XY-ED-CONTEXT] sweep raw_prompts={raw_prompts_available} "
+            f"reuse_existing={not raw_prompts_available} pipe={plan.lora_pipe.fingerprint}"
+        )
 
         pipe = plan.lora_pipe
         # ``plan.values`` is the legacy normalized index axis (0..1). The
@@ -2251,16 +2291,30 @@ class KSampler_ED():
         for cell_index, axis_value in enumerate(axis_values, start=1):
             # [1] 每格从 Power Loader 保存的同一基础对象开始，完整栈只应用一次。
             final_stack = plan.stack_for_value(axis_value.value)
+            clip_changed = clip_strengths_changed(pipe.stack, final_stack)
+            if not raw_prompts_available and clip_changed:
+                raise ValueError(
+                    "XY LoRA Sweep ED 本次扫描修改了 LoRA CLIP 强度，但 Context Big ED 未提供原始提示词；"
+                    "请连接 Efficient Loader ED 的 raw prompt，或改用 Model 轴。"
+                )
             final_fingerprint = stack_fingerprint(final_stack)
             cell_model, cell_clip = ED_Util.apply_load_lora(
                 final_stack, pipe.base_model, pipe.base_clip,
                 f"XY LoRA Sweep ED [{cell_index}/{len(plan.values)}]",
             )
 
-            # [2] 使用 Efficient Loader ED 相同的 BNK 编码入口重新构建 conditioning。
-            cell_positive = BNK_EncoderWrapper.imp_encode(raw_positive, cell_clip, clip_encoder)
-            cell_negative = BNK_EncoderWrapper.imp_encode(raw_negative, cell_clip, clip_encoder)
-            if cnet_stack:
+            # [2] CLIP 发生变化时重编码；Model-only 扫描复用 Context Big 的
+            # conditioning，避免非 Efficient Loader 工作流被强制要求 raw prompt。
+            if raw_prompts_available:
+                cell_positive = BNK_EncoderWrapper.imp_encode(raw_positive, cell_clip, clip_encoder)
+                cell_negative = BNK_EncoderWrapper.imp_encode(raw_negative, cell_clip, clip_encoder)
+            else:
+                cell_positive, cell_negative = existing_positive, existing_negative
+                print(
+                    f"[XY-ED-CONTEXT] sweep cell={cell_index} "
+                    "raw prompts missing; reuse existing conditioning; clip_changed=False"
+                )
+            if cnet_stack and raw_prompts_available:
                 cell_model, cell_positive, cell_negative = ED_Reg.apply_controlnet_region(
                     cnet_stack, cell_positive, cell_negative, cell_model, cell_clip,
                     seed, clip_encoder,
@@ -2319,7 +2373,9 @@ class KSampler_ED():
         # A legacy workflow may connect only LORA_STACK to LoRA Plot.  Such a
         # plan carries names/ranges but no model objects; execution must use
         # the real immutable pipe exported by Efficient Loader/Power Loader.
-        context_pipe = context_2_tuple_ed(context, ["lora_pipe"])[1]
+        context_pipe = _resolve_ed_lora_pipe(
+            context_2_tuple_ed(context, ["lora_pipe"])[1]
+        )
         if pipe is None or getattr(pipe, "base_model", None) is None:
             pipe = context_pipe
         if pipe is None:
@@ -2330,8 +2386,15 @@ class KSampler_ED():
         _, raw_positive, raw_negative, clip_encoder, cnet_stack = context_2_tuple_ed(
             context, ["xy_raw_positive", "xy_raw_negative", "clip_encoder", "cnet_stack"]
         )
-        if raw_positive is None or raw_negative is None:
-            raise ValueError("ED LoRA XY Plot 缺少原始提示词上下文")
+        _, existing_positive, existing_negative = context_2_tuple_ed(
+            context, ["positive", "negative"]
+        )
+        raw_prompts_available = raw_positive is not None and raw_negative is not None
+        if not raw_prompts_available and (existing_positive is None or existing_negative is None):
+            raise ValueError(
+                "ED LoRA XY Plot 没有原始提示词，也没有可复用的 positive/negative conditioning；"
+                "请连接 Context Big ED 的正负 conditioning，或使用 Efficient Loader ED 的 raw prompt 输出。"
+            )
         legacy_overlay_mode = any(
             isinstance(axis, LegacyOverlayAxisValue)
             for axis in x_axes + y_axes if axis is not None
@@ -2448,14 +2511,35 @@ class KSampler_ED():
                         )
                 else:
                     final_stack = combine_sweep_stacks(pipe, xp, xv, yp, yv)
+                if legacy_overlay_mode:
+                    # Legacy Plot intentionally layers onto the already applied
+                    # Power Loader model.  Only a non-zero overlay CLIP value
+                    # requires raw text; model-only overlays can reuse Context Big.
+                    clip_changed = any(
+                        abs(float(item[2])) > 1e-9 for item in final_stack or []
+                    )
+                else:
+                    clip_changed = clip_strengths_changed(pipe.stack, final_stack)
+                if not raw_prompts_available and clip_changed:
+                    raise ValueError(
+                        "ED LoRA XY Plot 本次扫描修改了 LoRA CLIP 强度，但 Context Big ED 未提供原始提示词；"
+                        "请连接 Efficient Loader ED 的 raw prompt，或改用 Model 轴。"
+                    )
                 if not (isinstance(x_axis, LegacyOverlayAxisValue) or isinstance(y_axis, LegacyOverlayAxisValue)):
                     cell_model, cell_clip = ED_Util.apply_load_lora(
                         final_stack, pipe.base_model, pipe.base_clip,
                         f"ED LoRA XY [{yi},{xi}]",
                     )
-                cell_positive = BNK_EncoderWrapper.imp_encode(raw_positive, cell_clip, clip_encoder)
-                cell_negative = BNK_EncoderWrapper.imp_encode(raw_negative, cell_clip, clip_encoder)
-                if cnet_stack:
+                if raw_prompts_available:
+                    cell_positive = BNK_EncoderWrapper.imp_encode(raw_positive, cell_clip, clip_encoder)
+                    cell_negative = BNK_EncoderWrapper.imp_encode(raw_negative, cell_clip, clip_encoder)
+                else:
+                    cell_positive, cell_negative = existing_positive, existing_negative
+                    print(
+                        f"[XY-ED-CONTEXT] grid cell=({yi},{xi}) "
+                        "raw prompts missing; reuse existing conditioning; clip_changed=False"
+                    )
+                if cnet_stack and raw_prompts_available:
                     cell_model, cell_positive, cell_negative = ED_Reg.apply_controlnet_region(
                         cnet_stack, cell_positive, cell_negative, cell_model, cell_clip, seed, clip_encoder)
                 cell_latent = nodes.KSampler().sample(
@@ -3480,6 +3564,18 @@ class EDLoraSweep:
 
     def build_plan(self, lora_pipe, batch_count, lora_count=0, axis="X Model",
                    script=None, **kwargs):
+        original_pipe = lora_pipe
+        lora_pipe = _resolve_ed_lora_pipe(lora_pipe)
+        if not isinstance(lora_pipe, EDLoraPipe):
+            raise ValueError(
+                "XY LoRA Sweep ED 未收到有效的 ED_LORA_PIPE；"
+                "请连接 Power Lora Loader ED 或 Context Big ED 的 LORA_PIPE 输出，"
+                f"收到类型={type(original_pipe).__name__}。"
+            )
+        print(
+            f"[XY-ED-STACKER] pipe fingerprint={lora_pipe.fingerprint} "
+            f"available_rows={len(lora_pipe.available_loras)}"
+        )
         rows = []
         # Stacker-style dynamic rows are the canonical contract. Only the
         # rows created by the frontend up to lora_count are read.

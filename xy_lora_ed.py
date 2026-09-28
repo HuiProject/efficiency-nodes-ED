@@ -72,6 +72,24 @@ def stack_fingerprint(stack):
     return hashlib.sha256(encoded).hexdigest()[:12]
 
 
+def stack_clip_signature(stack):
+    """Return the ordered CLIP-strength portion of a LoRA stack.
+
+    The model-only Krea2 path can reuse Context Big's already encoded
+    conditioning.  Comparing this signature lets the sampler distinguish
+    that safe case from a sweep which really changes the text encoder.
+    """
+    return [
+        (normalize_name(name), round(float(clip_strength), 6))
+        for name, _model_strength, clip_strength in stack or []
+    ]
+
+
+def clip_strengths_changed(base_stack, final_stack):
+    """Whether a cell changes any LoRA CLIP strength or row membership."""
+    return stack_clip_signature(base_stack) != stack_clip_signature(final_stack)
+
+
 def _row_float(row_values, keys, fallback):
     """Read the first usable numeric value from a row, preserving old saves."""
     for key in keys:

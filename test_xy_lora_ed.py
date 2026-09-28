@@ -3,7 +3,8 @@ import unittest
 from xy_lora_ed import (EDLoraPipe, EDLoraSweepPlan, EDLoraAxisValue,
                          combine_sweep_stacks, generate_sweep_values,
                          stack_fingerprint, normalize_sweep_rows,
-                         normalize_sweep_axis, format_lora_names)
+                         normalize_sweep_axis, format_lora_names,
+                         stack_clip_signature, clip_strengths_changed)
 from efficiency_nodes_ED import EDLoraSweep
 
 
@@ -57,6 +58,20 @@ class TestEDLoraSweep(unittest.TestCase):
         plan = EDLoraSweepPlan(self.pipe, "Anima\\target.safetensors", [1.0])
         self.assertEqual(plan.stack_for_value(1.0), self.stack)
         self.assertEqual(stack_fingerprint(plan.stack_for_value(1.0)), self.pipe.fingerprint)
+
+    def test_model_only_cell_can_reuse_conditioning(self):
+        cell = list(self.stack)
+        cell[1] = (cell[1][0], 0.25, cell[1][2])
+        self.assertEqual(
+            stack_clip_signature(self.stack),
+            stack_clip_signature(cell),
+        )
+        self.assertFalse(clip_strengths_changed(self.stack, cell))
+
+    def test_clip_cell_requires_raw_prompt_reencode(self):
+        cell = list(self.stack)
+        cell[1] = (cell[1][0], cell[1][1], 0.25)
+        self.assertTrue(clip_strengths_changed(self.stack, cell))
 
     def test_missing_target_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -214,6 +229,16 @@ class TestEDLoraSweep(unittest.TestCase):
         self.assertEqual(plan.stack_for_value(axis[1][0].value)[-1], (closed_name, 0.25, 0.0))
         self.assertEqual(plan.stack_for_value(axis[1][1].value)[-1], (closed_name, 0.75, 0.0))
         self.assertEqual(pipe.stack, self.stack)
+
+    def test_context_payload_pipe_is_unwrapped_for_sweep(self):
+        result = EDLoraSweep().build_plan(
+            {"lora_pipe": self.pipe}, batch_count=1, lora_count=1,
+            axis="X Model", scan_lora_name_1=self.stack[0][0],
+            scan_lora_1_toggle=True, scan_lora_first_strength_1=0.25,
+            scan_lora_last_strength_1=0.25,
+        )
+        self.assertIsInstance(result[1], EDLoraSweepPlan)
+        self.assertEqual(result[3], "first")
 
     def test_normalize_rows_reads_independent_clip_range_and_alias(self):
         _, rows = normalize_sweep_rows(2, {
