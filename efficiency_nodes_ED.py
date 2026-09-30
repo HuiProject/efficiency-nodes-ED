@@ -71,6 +71,10 @@ try:
     from .ed_context_contract import build_context_io, context_to_tuple, new_context
 except ImportError:
     from ed_context_contract import build_context_io, context_to_tuple, new_context
+try:
+    from .krea2_nag_ed import NODE_CLASS_MAPPINGS as KREA2_NAG_ED_MAPPINGS
+except ImportError:
+    from krea2_nag_ed import NODE_CLASS_MAPPINGS as KREA2_NAG_ED_MAPPINGS
 
 sys.path.remove(comfy_dir)
 
@@ -3715,6 +3719,7 @@ NODE_CLASS_MAPPINGS.update(ED_XY_INPUT_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(ED_LEGACY_COMPAT_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(ED_LEGACY_PIPELINE_MAPPINGS)
 NODE_CLASS_MAPPINGS.update(ED_LEGACY_XY_MAPPINGS)
+NODE_CLASS_MAPPINGS.update(KREA2_NAG_ED_MAPPINGS)
 
 
 

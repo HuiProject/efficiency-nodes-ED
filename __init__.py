@@ -29,6 +29,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "XY Input: LoRA Plot": "XY Input: LoRA Plot (Legacy Overlay)",
     "Power Lora Loader 💬ED (LORA_STACK)": "Power Lora Loader ED (LORA_STACK)",
     "XY Plot": "XY Plot (ED)",
+    "Krea2NormalizedAttentionGuidance 💬ED": "Krea2 Normalized Attention Guidance ED",
 }
 
 __all__ = ['NODE_CLASS_MAPPINGS', 'NODE_DISPLAY_NAME_MAPPINGS', 'CC_VERSION']
