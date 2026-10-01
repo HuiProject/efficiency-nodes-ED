@@ -72,6 +72,104 @@ def _raw_attention(attn, x, freqs, transformer_options, mask=None):
     return out, gate
 
 
+def _attention_parts(attn, text, image, text_freqs, image_freqs):
+    """Project text and image tokens separately while sharing image tensors.
+
+    Krea2 NAG uses identical image tokens for its positive and negative
+    branches.  The image Q/K/V and gate therefore only need to be projected
+    once; the caller can reuse them for two attention calls with different
+    text K/V context.
+    """
+    q_text = rearrange(attn.wq(text), "B L (H D) -> B H L D", H=attn.heads)
+    k_text = rearrange(attn.wk(text), "B L (H D) -> B H L D", H=attn.kvheads)
+    v_text = rearrange(attn.wv(text), "B L (H D) -> B H L D", H=attn.kvheads)
+    gate_text = attn.gate(text)
+
+    q_image = rearrange(attn.wq(image), "B L (H D) -> B H L D", H=attn.heads)
+    k_image = rearrange(attn.wk(image), "B L (H D) -> B H L D", H=attn.kvheads)
+    v_image = rearrange(attn.wv(image), "B L (H D) -> B H L D", H=attn.kvheads)
+    gate_image = attn.gate(image)
+
+    q_text, k_text = attn.qknorm(q_text, k_text)
+    q_image, k_image = attn.qknorm(q_image, k_image)
+    if text_freqs is not None:
+        q_text, k_text = apply_rope(q_text, k_text, text_freqs)
+    if image_freqs is not None:
+        q_image, k_image = apply_rope(q_image, k_image, image_freqs)
+
+    if attn.kvheads != attn.heads:
+        repeat = attn.heads // attn.kvheads
+        k_text = k_text.repeat_interleave(repeat, dim=1)
+        v_text = v_text.repeat_interleave(repeat, dim=1)
+        k_image = k_image.repeat_interleave(repeat, dim=1)
+        v_image = v_image.repeat_interleave(repeat, dim=1)
+
+    return (
+        q_text,
+        k_text,
+        v_text,
+        gate_text,
+        q_image,
+        k_image,
+        v_image,
+        gate_image,
+    )
+
+
+def _shared_image_attention(
+    attn,
+    positive_text_pre,
+    negative_text_pre,
+    image_pre,
+    positive_text_freqs,
+    negative_text_freqs,
+    image_freqs,
+    transformer_options,
+):
+    """Run both branches while reusing the image projection work."""
+    pos = _attention_parts(
+        attn,
+        positive_text_pre,
+        image_pre,
+        positive_text_freqs,
+        image_freqs,
+    )
+    neg = _attention_parts(
+        attn,
+        negative_text_pre,
+        image_pre,
+        negative_text_freqs,
+        image_freqs,
+    )
+
+    pos_q = torch.cat((pos[0], pos[4]), dim=2)
+    pos_k = torch.cat((pos[1], pos[5]), dim=2)
+    pos_v = torch.cat((pos[2], pos[6]), dim=2)
+    pos_gate = torch.cat((pos[3], pos[7]), dim=1)
+    neg_q = torch.cat((neg[0], neg[4]), dim=2)
+    neg_k = torch.cat((neg[1], neg[5]), dim=2)
+    neg_v = torch.cat((neg[2], neg[6]), dim=2)
+    neg_gate = torch.cat((neg[3], neg[7]), dim=1)
+
+    pos_raw = optimized_attention_masked(
+        pos_q,
+        pos_k,
+        pos_v,
+        attn.heads,
+        skip_reshape=True,
+        transformer_options=transformer_options,
+    )
+    neg_raw = optimized_attention_masked(
+        neg_q,
+        neg_k,
+        neg_v,
+        attn.heads,
+        skip_reshape=True,
+        transformer_options=transformer_options,
+    )
+    return pos_raw, pos_gate, neg_raw, neg_gate
+
+
 def _tensor_cache_key(value):
     return (
         int(value.data_ptr()),
@@ -208,6 +306,66 @@ def _nag_block_batched(
         (1 + postscale) * block.postnorm(negative_text) + postshift
     )
     return positive[:, :text_len], negative_text, positive[:, text_len:]
+
+
+def _nag_block_shared_image(
+    block,
+    positive_text,
+    negative_text,
+    image,
+    vec,
+    positive_freqs,
+    negative_freqs,
+    phi,
+    tau,
+    alpha,
+    transformer_options,
+):
+    """Run NAG with separate text lengths and one shared image projection."""
+    prescale, preshift, pregate, postscale, postshift, postgate = block.mod(vec)
+    pos_len = positive_text.shape[1]
+    neg_len = negative_text.shape[1]
+    positive = torch.cat((positive_text, image), dim=1)
+    negative = torch.cat((negative_text, image), dim=1)
+
+    pos_pre = (1 + prescale) * block.prenorm(positive) + preshift
+    neg_pre = (1 + prescale) * block.prenorm(negative) + preshift
+    image_pre = pos_pre[:, pos_len:]
+    positive_freq_text = positive_freqs[:, :pos_len] if positive_freqs is not None else None
+    negative_freq_text = negative_freqs[:, :neg_len] if negative_freqs is not None else None
+    image_freqs = positive_freqs[:, pos_len:] if positive_freqs is not None else None
+
+    pos_raw, pos_gate, neg_raw, neg_gate = _shared_image_attention(
+        block.attn,
+        pos_pre[:, :pos_len],
+        neg_pre[:, :neg_len],
+        image_pre,
+        positive_freq_text,
+        negative_freq_text,
+        image_freqs,
+        transformer_options,
+    )
+    pos_image_raw = pos_raw[:, pos_len:]
+    neg_image_raw = neg_raw[:, neg_len:]
+    guided_image_raw = normalized_attention_guidance(
+        pos_image_raw, neg_image_raw, phi=phi, tau=tau, alpha=alpha
+    )
+
+    pos_raw = torch.cat((pos_raw[:, :pos_len], guided_image_raw), dim=1)
+    pos_attn = block.attn.wo(pos_raw * F.sigmoid(pos_gate))
+    neg_text_attn = block.attn.wo(
+        neg_raw[:, :neg_len] * F.sigmoid(neg_gate[:, :neg_len])
+    )
+
+    positive = positive + pregate * pos_attn
+    negative_text = negative_text + pregate * neg_text_attn
+    positive = positive + postgate * block.mlp(
+        (1 + postscale) * block.postnorm(positive) + postshift
+    )
+    negative_text = negative_text + postgate * block.mlp(
+        (1 + postscale) * block.postnorm(negative_text) + postshift
+    )
+    return positive[:, :pos_len], negative_text, positive[:, pos_len:]
 
 
 def _nag_edit_block(
@@ -537,9 +695,11 @@ def krea2_nag_forward(
     use_batched = _can_batch_nag(
         positive_text, negative_text, image, positive_freqs, negative_freqs
     )
+    use_shared_image = not use_batched
+    execution_path = "batched" if use_batched else "shared-image"
     print(
         "[ED-CORE] Krea2 NAG execution "
-        f"path={'batched' if use_batched else 'separate'} "
+        f"path={execution_path} "
         f"text_cache={'on' if cache_allowed else 'off'} "
         f"text_len={positive_len}/{negative_len} image_tokens={image.shape[1]}"
     )
@@ -572,11 +732,53 @@ def krea2_nag_forward(
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
                 use_batched = False
+                use_shared_image = True
                 print(
                     "[ED-CORE] Krea2 NAG batched path ran out of memory; "
-                    "falling back to separate branches"
+                    "falling back to shared-image path"
                 )
-        if not use_batched:
+                execution_path = "shared-image"
+        if not use_batched and use_shared_image:
+            try:
+                positive_text, negative_text, image = _nag_block_shared_image(
+                    block,
+                    positive_text,
+                    negative_text,
+                    image,
+                    tvec,
+                    positive_freqs,
+                    negative_freqs,
+                    phi,
+                    tau,
+                    alpha,
+                    transformer_options,
+                )
+            except RuntimeError as exc:
+                if "out of memory" not in str(exc).lower():
+                    raise
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                print(
+                    "[ED-CORE] Krea2 NAG shared-image path ran out of memory; "
+                    "falling back to separate projections"
+                )
+                execution_path = "separate"
+                use_shared_image = False
+                positive_text, negative_text, image = _nag_block(
+                    block,
+                    positive_text,
+                    negative_text,
+                    image,
+                    tvec,
+                    positive_freqs,
+                    negative_freqs,
+                    phi,
+                    tau,
+                    alpha,
+                    transformer_options,
+                )
+
+        elif not use_batched:
             positive_text, negative_text, image = _nag_block(
                 block,
                 positive_text,
