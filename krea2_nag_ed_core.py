@@ -331,9 +331,11 @@ def _nag_block_shared_image(
     pos_pre = (1 + prescale) * block.prenorm(positive) + preshift
     neg_pre = (1 + prescale) * block.prenorm(negative) + preshift
     image_pre = pos_pre[:, pos_len:]
-    positive_freq_text = positive_freqs[:, :pos_len] if positive_freqs is not None else None
-    negative_freq_text = negative_freqs[:, :neg_len] if negative_freqs is not None else None
-    image_freqs = positive_freqs[:, pos_len:] if positive_freqs is not None else None
+    # EmbedND returns [B, 1, tokens, rotary_dims, 2, 2]. The token axis is
+    # dimension 2; slicing dimension 1 silently produced an empty RoPE tensor.
+    positive_freq_text = positive_freqs[:, :, :pos_len] if positive_freqs is not None else None
+    negative_freq_text = negative_freqs[:, :, :neg_len] if negative_freqs is not None else None
+    image_freqs = positive_freqs[:, :, pos_len:] if positive_freqs is not None else None
 
     pos_raw, pos_gate, neg_raw, neg_gate = _shared_image_attention(
         block.attn,
