@@ -1,7 +1,7 @@
 [project]
 name = "efficiency-nodes-ED"
 description = "独立的 Efficiency Nodes ED 扩展：核心 Loader、LoRA Stack 与 XY 流程均由本插件提供；Impact、SUPIR、TIPO 等高级能力仅作为可选适配。"
-version = "0.9.7"
+version = "1.0.0"
 license = { file = "LICENSE" }
 dependencies = []
 

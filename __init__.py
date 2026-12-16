@@ -13,7 +13,7 @@ import shutil
 import sys
 import traceback
 
-from .ed_server import *
+from .server_ED import *
 
 from  .efficiency_nodes_ED import NODE_CLASS_MAPPINGS
 
@@ -33,4 +33,4 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 }
 
 __all__ = ['NODE_CLASS_MAPPINGS', 'NODE_DISPLAY_NAME_MAPPINGS', 'CC_VERSION']
-NOT_NODES = ['ed_server']
+NOT_NODES = ['server_ED']
