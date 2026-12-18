@@ -431,7 +431,10 @@ function applyButtonLabels(node) {
     }
 }
 
-const ROUNDING_OPTIONS = ["关闭", "保留1位小数点", "保留2位小数点"];
+const ROUNDING_OPTIONS = [
+    "关闭", "保留1位小数点", "保留2位小数点",
+    "保留1位小数点（含排除）", "保留2位小数点（含排除）",
+];
 
 function restoreSavedRows(node) {
     if (node.__edNormRowsRestored) return;

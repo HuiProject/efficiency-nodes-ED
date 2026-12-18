@@ -150,10 +150,16 @@ class TestEDLoraNormalizer(unittest.TestCase):
             build_normalizer_plan(self.stack, "bogus", 1.0, ())
 
     def test_resolve_rounding_options_and_aliases(self):
-        self.assertEqual(ROUNDING_OPTIONS, ("关闭", "保留1位小数点", "保留2位小数点"))
+        self.assertEqual(ROUNDING_OPTIONS, (
+            "关闭", "保留1位小数点", "保留2位小数点",
+            "保留1位小数点（含排除）", "保留2位小数点（含排除）",
+        ))
         self.assertEqual(resolve_rounding("关闭"), (None, "关闭"))
         self.assertEqual(resolve_rounding("保留1位小数点"), (1, "保留1位小数点"))
         self.assertEqual(resolve_rounding("保留2位小数点"), (2, "保留2位小数点"))
+        self.assertEqual(resolve_rounding("保留1位小数点（含排除）"), (1, "保留1位小数点（含排除）"))
+        self.assertEqual(resolve_rounding("保留2位小数点（含排除）"), (2, "保留2位小数点（含排除）"))
+        self.assertEqual(resolve_rounding("小数点2位"), (2, "保留2位小数点（含排除）"))
         self.assertEqual(resolve_rounding("off"), (None, "关闭"))
         self.assertEqual(resolve_rounding("round2"), (2, "保留2位小数点"))
         with self.assertRaises(ValueError):
@@ -229,6 +235,56 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertIn("0.38", format_normalizer_report(plan))
         plan_off = build_normalizer_plan(self.stack, "blend", 0.384, (), rounding="关闭")
         self.assertAlmostEqual(plan_off["applied_target_weight"], 0.384)
+
+    def test_graph_rounding_options_also_round_excluded_final_values(self):
+        # 原强度 0.8 × 倍率 0.33 = 0.264；旧两档只舍入归一化行，新两档同时舍入排除行最终值。
+        stack = [("Moss\\excl.safetensors", 0.8, 1.0), ("Moss\\included.safetensors", 0.2, 1.0)]
+        keys, _, multipliers, _ = resolve_exclude_plan(
+            [(1, "Moss\\excl.safetensors", 0.33)], stack=stack
+        )
+        base_plan = build_normalizer_plan(
+            stack, "normalize", 1.0, keys, excluded_multipliers=multipliers,
+            rounding="保留2位小数点",
+        )
+        base_excluded = {item["name"]: item for item in base_plan["items"]}["Moss\\excl.safetensors"]
+        self.assertFalse(base_plan["rounding_include_excluded"])
+        self.assertAlmostEqual(base_excluded["applied"], 0.264, places=6)
+        self.assertIn("Moss\\excl.safetensors: 0.800 x 0.33 -> 0.264",
+                      format_normalizer_report(base_plan))
+
+        plan2 = build_normalizer_plan(
+            stack, "normalize", 1.0, keys, excluded_multipliers=multipliers,
+            rounding="保留2位小数点（含排除）",
+        )
+        self.assertTrue(plan2["rounding_include_excluded"])
+        self.assertEqual(plan2["rounding"], "保留2位小数点（含排除）")
+        by2 = {item["name"]: item for item in plan2["items"]}
+        self.assertEqual(by2["Moss\\excl.safetensors"]["applied"], 0.26)
+        self.assertAlmostEqual(plan2["excluded_final_total"], 0.26)
+        self.assertAlmostEqual(by2["Moss\\included.safetensors"]["applied"], 1.0)
+        report2 = format_normalizer_report(plan2)
+        self.assertIn("Strength Rounding: 保留2位小数点（含排除）", report2)
+        self.assertIn("Moss\\excl.safetensors: 0.800 x 0.33 -> 0.26", report2)
+        self.assertIn("[excluded] Moss\\excl.safetensors: 0.800 x 0.33 -> 0.26", report2)
+        self.assertIn("Excluded Final Total: 0.260", report2)
+
+        plan1 = build_normalizer_plan(
+            stack, "normalize", 1.0, keys, excluded_multipliers=multipliers,
+            rounding="保留1位小数点（含排除）",
+        )
+        by1 = {item["name"]: item for item in plan1["items"]}
+        self.assertEqual(by1["Moss\\excl.safetensors"]["applied"], 0.3)
+        self.assertIn("Moss\\excl.safetensors: 0.800 x 0.33 -> 0.3",
+                      format_normalizer_report(plan1))
+
+        blend2 = build_normalizer_plan(
+            stack, "blend", 0.5, keys, excluded_multipliers=multipliers,
+            rounding="保留2位小数点（含排除）",
+        )
+        blend_excluded = {item["name"]: item for item in blend2["items"]}["Moss\\excl.safetensors"]
+        self.assertEqual(blend_excluded["applied"], 0.26)
+        self.assertIn("[excluded] Moss\\excl.safetensors: 0.800 x 0.33 -> 0.26",
+                      format_normalizer_report(blend2))
 
     def test_report_mentions_target_factor_and_excluded_rows(self):
         keys, _, _ = resolve_exclusions([self.accel], stack=self.stack)
@@ -327,8 +383,10 @@ class TestEDLoraNormalizer(unittest.TestCase):
                          ["lora_pipe", "mode", "target_weight", "rounding", "exclude_count"])
         self.assertEqual(types["required"]["lora_pipe"][0], "ED_LORA_PIPE")
         self.assertEqual(types["required"]["mode"][0], ["normalize", "blend"])
-        self.assertEqual(types["required"]["rounding"][0],
-                         ["关闭", "保留1位小数点", "保留2位小数点"])
+        self.assertEqual(types["required"]["rounding"][0], [
+            "关闭", "保留1位小数点", "保留2位小数点",
+            "保留1位小数点（含排除）", "保留2位小数点（含排除）",
+        ])
         self.assertEqual(types["required"]["rounding"][1]["default"], "关闭")
         self.assertEqual(LoRAWeightNormalizerED.RETURN_TYPES, ("MODEL", "STRING"))
         self.assertEqual(LoRAWeightNormalizerED.RETURN_NAMES, ("MODEL", "INFO"))

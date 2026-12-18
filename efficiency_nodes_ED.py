@@ -3780,7 +3780,9 @@ class LoRAWeightNormalizerED:
                 "rounding": (list(NORM_ROUNDING_OPTIONS), {
                     "default": "关闭",
                     "tooltip": "对最终应用强度四舍五入：关闭 / 保留1位小数点 / 保留2位小数点；"
-                               "开启后应用总权重会在 target_weight 附近浮动（如 0.128→0.13，0.256→0.26）。",
+                               "另有「（含排除）」两档（保留1位/2位小数点（含排除））会把排除行"
+                               "最终值（原强度×倍率）也四舍五入。开启后应用总权重会在 target_weight "
+                               "附近浮动（如 0.128→0.13，0.256→0.26）。",
                 }),
                 "exclude_count": ("INT", {
                     "default": 0, "min": 0, "max": cls.MAX_EXCLUDE_LORAS, "step": 1,
