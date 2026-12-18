@@ -79,15 +79,15 @@ try:
     from .ed_lora_normalizer import (
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
-        parse_exclude_rows, resolve_exclusions, build_normalizer_plan,
-        format_normalizer_report,
+        parse_exclude_rows, resolve_exclusions, resolve_exclude_plan,
+        build_normalizer_plan, format_normalizer_report,
     )
 except ImportError:
     from ed_lora_normalizer import (
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
-        parse_exclude_rows, resolve_exclusions, build_normalizer_plan,
-        format_normalizer_report,
+        parse_exclude_rows, resolve_exclusions, resolve_exclude_plan,
+        build_normalizer_plan, format_normalizer_report,
     )
 
 sys.path.remove(comfy_dir)
@@ -3784,11 +3784,13 @@ class LoRAWeightNormalizerED:
                 }),
                 "exclude_count": ("INT", {
                     "default": 0, "min": 0, "max": cls.MAX_EXCLUDE_LORAS, "step": 1,
-                    "tooltip": "排除行数量（不参与归一化，保持 Power Lora Loader 里的原强度）。",
+                    "tooltip": "排除行数量（不参与归一化，按 Power Loader 原强度 × 每行倍率单独应用）。",
                 }),
             },
             # 动态排除行由前端按 exclude_count 创建：exclude_lora_1..N（候选来自
-            # 所连 Power Lora Loader 的堆栈）。没有静态可选插槽。
+            # 所连 Power Lora Loader 的堆栈）、exclude_lora_N_toggle（行启用开关）、
+            # exclude_lora_N_strength（与原模型强度相乘的倍率，默认 1.0）。
+            # 没有静态可选插槽。
             "optional": _FlexibleLoraInputs({}),
         }
 
@@ -3798,7 +3800,8 @@ class LoRAWeightNormalizerED:
     CATEGORY = "Efficiency Nodes/Loaders"
     DESCRIPTION = (
         "复刻 Star LoRA Weight Normalizer：从 Power Lora Loader ED 的 LORA_PIPE 自动读取"
-        "启用堆栈与强度，按 mode/target_weight 归一化；排除行保持原强度单独应用。"
+        "启用堆栈与强度，按 mode/target_weight 归一化；排除行按原强度 × 每行倍率"
+        "（默认 1.0，如 0.8×0.5=0.4）单独应用。"
     )
 
     @staticmethod
@@ -3855,13 +3858,14 @@ class LoRAWeightNormalizerED:
             )
 
         count, rows = parse_exclude_rows(exclude_count, kwargs, self.MAX_EXCLUDE_LORAS)
-        excluded_keys, excluded_names, unknown = resolve_exclusions(
-            [row[1] for row in rows], getattr(pipe, "available_loras", []), pipe.stack
+        excluded_keys, excluded_names, multipliers, unknown = resolve_exclude_plan(
+            rows, getattr(pipe, "available_loras", []), pipe.stack
         )
         if unknown:
             print(f"[ED-NORM] unknown exclude rows ignored: {unknown}")
         plan = build_normalizer_plan(
-            pipe.stack, mode, target_weight, excluded_keys, rounding=rounding
+            pipe.stack, mode, target_weight, excluded_keys, rounding=rounding,
+            excluded_multipliers=multipliers,
         )
         print(
             f"[ED-CORE] LoRA Weight Normalizer mode={plan['mode']} "
@@ -3869,6 +3873,7 @@ class LoRAWeightNormalizerED:
             f"stack={len(pipe.stack)} included={len(plan['included_names'])} "
             f"excluded={len(plan['excluded_names'])} factor={plan['factor']:.4f} "
             f"rounding={plan['rounding']} applied_total={plan['applied_total']:.4f} "
+            f"excluded_final={plan['excluded_final_total']:.4f} "
             f"exclude_rows={count}"
         )
         report = format_normalizer_report(plan, unknown)
@@ -3886,8 +3891,9 @@ class LoRAWeightNormalizerED:
             for item in plan["items"]:
                 if not item["excluded"]:
                     continue
-                strength = float(item["source"])
+                strength = float(item["applied"])
                 if strength == 0.0:
+                    print(f"  [ED-NORM] skip zero-strength excluded row: {item['name']}")
                     continue
                 model_out = self._apply_one(model_out, item["name"], strength)
             if plan["blend_rows"]:

@@ -17,6 +17,7 @@ assert on.
 
 from __future__ import annotations
 
+import math
 from decimal import Decimal, ROUND_HALF_UP
 
 try:
@@ -27,6 +28,9 @@ except ImportError:
 MAX_EXCLUDE_LORAS = 50
 VALID_MODES = ("normalize", "blend")
 ROUNDING_OPTIONS = ("关闭", "保留1位小数点", "保留2位小数点")
+DEFAULT_EXCLUDE_STRENGTH = 1.0
+EXCLUDE_STRENGTH_MIN = 0.0
+EXCLUDE_STRENGTH_MAX = 10.0
 _ROUNDING_ALIASES = {
     "关闭": None, "off": None, "none": None, "disabled": None, "0": None, "": None,
     "保留1位小数点": 1, "保留1位小数": 1, "1位": 1, "1位小数": 1, "1": 1,
@@ -58,13 +62,31 @@ def round_strength(value, digits):
     return float(Decimal(str(number)).quantize(quantum, rounding=ROUND_HALF_UP))
 
 
+# <0b> 排除行强度倍率：与 Power Loader 里的原模型强度相乘（默认 1.0）。
+def resolve_exclude_strength(value, default=DEFAULT_EXCLUDE_STRENGTH):
+    """Return a clamped per-row strength multiplier (0–10, default 1.0)."""
+    if value in (None, ""):
+        return float(default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if not math.isfinite(number):
+        return float(default)
+    return max(EXCLUDE_STRENGTH_MIN, min(EXCLUDE_STRENGTH_MAX, number))
+
+
 # <1> 只读取 exclude_count 以内的排除行；"None"/空值/关闭开关的行不进入计划。
 def parse_exclude_rows(exclude_count, row_values, max_rows=MAX_EXCLUDE_LORAS):
-    """Return ``(clamped_count, [(row_index, name), ...])`` for active rows.
+    """Return ``(clamped_count, [(row_index, name, strength_multiplier), ...])``
+    for active rows.
 
     Each row has a Power Loader-style enable toggle ``exclude_lora_{i}_toggle``
-    (default ``True`` so legacy rows without the toggle keep working).  A row
-    whose toggle is off stays in the workflow but does not exclude its LoRA.
+    (default ``True`` so legacy rows without the toggle keep working) and a
+    strength multiplier ``exclude_lora_{i}_strength`` (default ``1.0``) that is
+    multiplied with the LoRA's Power Loader model strength when applied.
+    A row whose toggle is off stays in the workflow but does not exclude its
+    LoRA.
     """
     try:
         count = int(exclude_count or 0)
@@ -81,53 +103,87 @@ def parse_exclude_rows(exclude_count, row_values, max_rows=MAX_EXCLUDE_LORAS):
         enabled = row_values.get(f"exclude_lora_{index}_toggle", True)
         if enabled in off_values:
             continue
-        rows.append((index, str(name)))
+        strength = resolve_exclude_strength(
+            row_values.get(f"exclude_lora_{index}_strength", DEFAULT_EXCLUDE_STRENGTH)
+        )
+        rows.append((index, str(name), strength))
     return count, rows
 
 
 # <2> 把排除行映射为规范化的栈键（Windows 路径大小写无关，去重）。
-def resolve_exclusions(row_names, available_loras=None, stack=None):
-    """Map exclude rows onto canonical stack names.
-
-    Returns ``(matched_keys, matched_names, unknown_names)`` where keys use
-    ``normalize_name`` so stack filtering is deterministic on Windows.
-    Unknown / stale names are reported but never raise.
-    """
+def _canonical_lora_names(available_loras=None, stack=None):
     canonical = {}
     for item in stack or []:
         canonical.setdefault(normalize_name(item[0]), str(item[0]))
     for name in available_loras or []:
         canonical.setdefault(normalize_name(name), str(name))
+    return canonical
+
+
+def resolve_exclude_plan(rows, available_loras=None, stack=None):
+    """Map exclude rows onto canonical stack names with their multipliers.
+
+    ``rows`` are ``(index, name, multiplier)`` tuples (``(index, name)`` is
+    accepted for older callers).  Returns
+    ``(matched_keys, matched_names, multipliers_by_key, unknown_names)``.
+    Duplicate rows for one LoRA keep the first active row's multiplier.
+    Unknown / stale names are reported but never raise.
+    """
+    canonical = _canonical_lora_names(available_loras, stack)
     matched_keys, matched_names, unknown = [], [], []
-    for requested in row_names or []:
+    multipliers = {}
+    for row in rows or []:
+        if len(row) >= 3:
+            requested, multiplier = row[1], row[2]
+        else:
+            requested, multiplier = row[1], DEFAULT_EXCLUDE_STRENGTH
         key = normalize_name(requested)
         if key in canonical:
-            if key not in matched_keys:
+            if key not in multipliers:
                 matched_keys.append(key)
                 matched_names.append(canonical[key])
+                multipliers[key] = resolve_exclude_strength(multiplier)
         else:
             unknown.append(str(requested))
-    return matched_keys, matched_names, unknown
+    return matched_keys, matched_names, multipliers, unknown
 
 
-# <3> 构建可复现的应用计划：normalize 按比例缩放、排除行保持原强度；
-# blend 把非排除行按绝对值权重平均成一个 LoRA 再以 target_weight 应用。
+def resolve_exclusions(row_names, available_loras=None, stack=None):
+    """Map exclude names onto canonical stack names (multipliers ignored).
+
+    Returns ``(matched_keys, matched_names, unknown_names)`` where keys use
+    ``normalize_name`` so stack filtering is deterministic on Windows.
+    Unknown / stale names are reported but never raise.
+    """
+    rows = [(index + 1, name, DEFAULT_EXCLUDE_STRENGTH)
+            for index, name in enumerate(row_names or [])]
+    keys, names, _, unknown = resolve_exclude_plan(rows, available_loras, stack)
+    return keys, names, unknown
+
+
+# <3> 构建可复现的应用计划：normalize 按比例缩放、排除行按「原强度 × 每行倍率」
+# 单独应用；blend 把非排除行按绝对值权重平均成一个 LoRA 再以 target_weight 应用。
 # rounding 对最终应用强度做 1/2 位四舍五入（关闭则不改），应用总权重会
 # 在 target_weight 附近浮动（逐项舍入后的和不再精确等于 target）。
 def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
-                          excluded_keys=(), rounding="关闭"):
+                          excluded_keys=(), rounding="关闭",
+                          excluded_multipliers=None):
     """Build the deterministic apply plan for an enabled pipe stack.
 
     ``stack`` rows are ``(name, model_strength, clip_strength)`` in Power
     Loader order; ``excluded_keys`` are ``normalize_name`` keys; ``rounding``
     is one of ``ROUNDING_OPTIONS`` (关闭 keeps full precision).
+    ``excluded_multipliers`` maps excluded keys to a per-row multiplier
+    (default 1.0) multiplied with the stack model strength, e.g. 0.8 x 0.5=0.4.
 
     Plan keys:
       mode, target_weight, original_total, factor, rounding, rounding_digits
-      items            stack order dicts: {name, source, clip, excluded, applied}
+      items            stack order dicts:
+                       {name, key, source, clip, excluded, multiplier, applied}
       blend_rows       [(name, blend_weight)] for included rows (blend mode)
       applied_target_weight  blend strength after rounding
       applied_total    sum(abs(applied)) over included rows (after rounding)
+      excluded_final_total   sum(abs(applied)) over excluded rows
       included_names / excluded_names / warnings
     """
     resolved_mode = str(mode or "normalize").strip().lower()
@@ -141,19 +197,30 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     target = max(0.0, target)
 
     excluded = {str(key) for key in (excluded_keys or ())}
+    multipliers = {
+        str(key): resolve_exclude_strength(value)
+        for key, value in (excluded_multipliers or {}).items()
+    }
     items = []
     for row in stack or []:
         name, model_strength, clip_strength = row
+        key = normalize_name(name)
+        is_excluded = key in excluded
+        multiplier = multipliers.get(key, DEFAULT_EXCLUDE_STRENGTH) if is_excluded else None
+        source = float(model_strength)
+        applied = round(source * multiplier, 10) if is_excluded else source
         items.append({
             "name": str(name),
-            "key": normalize_name(name),
-            "source": float(model_strength),
+            "key": key,
+            "source": source,
             "clip": float(clip_strength),
-            "excluded": normalize_name(name) in excluded,
-            "applied": float(model_strength),
+            "excluded": is_excluded,
+            "multiplier": multiplier,
+            "applied": applied,
         })
 
     included = [row for row in items if not row["excluded"]]
+    excluded_items = [row for row in items if row["excluded"]]
     included_total = sum(abs(row["source"]) for row in included)
     factor = 1.0
     if resolved_mode == "normalize":
@@ -162,7 +229,7 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
             for row in included:
                 row["applied"] = round_strength(row["source"] * factor, rounding_digits)
     else:
-        # blend：排除行保留原强度，非排除行合并成一个 LoRA 以（可选舍入后的）target_weight 应用。
+        # blend：排除行按原强度×倍率保留，非排除行合并成一个 LoRA 以（可选舍入后的）target_weight 应用。
         for row in included:
             row["applied"] = 0.0
 
@@ -172,6 +239,7 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         blend_rows = [(row["name"], abs(row["source"]) / denom) for row in included]
     applied_target_weight = round_strength(target, rounding_digits)
     applied_total = sum(abs(row["applied"]) for row in included)
+    excluded_final_total = sum(abs(row["applied"]) for row in excluded_items)
 
     warnings = []
     if not items:
@@ -179,7 +247,10 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     elif included and included_total <= _EPS:
         warnings.append("included LoRAs total strength is 0; normalize factor stays 1.0")
     if not included and items:
-        warnings.append("all LoRAs are excluded; normalizer only re-applies them at original strength")
+        warnings.append(
+            "all LoRAs are excluded; normalizer only re-applies them separately "
+            "(original strength x per-row multiplier)"
+        )
 
     return {
         "mode": resolved_mode,
@@ -190,13 +261,14 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         "rounding_digits": rounding_digits,
         "applied_target_weight": applied_target_weight,
         "applied_total": applied_total,
+        "excluded_final_total": excluded_final_total,
         "total_count": len(items),
         "included_count": len(included),
-        "excluded_count": sum(1 for row in items if row["excluded"]),
+        "excluded_count": len(excluded_items),
         "items": items,
         "blend_rows": blend_rows,
         "included_names": [row["name"] for row in included],
-        "excluded_names": [row["name"] for row in items if row["excluded"]],
+        "excluded_names": [row["name"] for row in excluded_items],
         "warnings": warnings,
     }
 
@@ -243,17 +315,33 @@ def format_normalizer_report(plan, unknown_excludes=()):
         lines.append(f"Target Weight: {plan['target_weight']:.2f}")
         lines.append(f"Included LoRAs blended together: {len(plan['blend_rows'])}")
         lines.append(f"Strength Rounding: {rounding_label}")
-    if plan["excluded_names"]:
-        lines.append("Excluded (kept at original strength):")
-        for name in plan["excluded_names"]:
-            lines.append(f"  {name}")
+    if plan["excluded_count"]:
+        lines.append(
+            "Excluded (applied separately, final = Power Loader strength x multiplier):"
+        )
+        for item in plan["items"]:
+            if not item["excluded"]:
+                continue
+            multiplier = item.get("multiplier")
+            if multiplier is None:
+                multiplier = DEFAULT_EXCLUDE_STRENGTH
+            lines.append(
+                f"  {item['name']}: {item['source']:.3f} x {multiplier:.2f} -> {item['applied']:.3f}"
+            )
+        lines.append(f"Excluded Final Total: {plan.get('excluded_final_total', 0.0):.3f}")
     if unknown_excludes:
         lines.append("Ignored unknown exclude rows: " + ", ".join(unknown_excludes))
     lines.append("Applied LoRAs:")
     if mode == "normalize":
         for item in plan["items"]:
             if item["excluded"]:
-                lines.append(f"  [excluded] {item['name']}: {item['source']:.3f} (kept)")
+                multiplier = item.get("multiplier")
+                if multiplier is None:
+                    multiplier = DEFAULT_EXCLUDE_STRENGTH
+                lines.append(
+                    f"  [excluded] {item['name']}: {item['source']:.3f} x {multiplier:.2f} "
+                    f"-> {item['applied']:.3f}"
+                )
             else:
                 lines.append(
                     f"  {item['name']}: {item['source']:.3f} -> {applied_text(item['applied'])}"
@@ -261,7 +349,13 @@ def format_normalizer_report(plan, unknown_excludes=()):
     else:
         for item in plan["items"]:
             if item["excluded"]:
-                lines.append(f"  [excluded] {item['name']}: {item['source']:.3f} (kept)")
+                multiplier = item.get("multiplier")
+                if multiplier is None:
+                    multiplier = DEFAULT_EXCLUDE_STRENGTH
+                lines.append(
+                    f"  [excluded] {item['name']}: {item['source']:.3f} x {multiplier:.2f} "
+                    f"-> {item['applied']:.3f}"
+                )
         for name, weight in plan["blend_rows"]:
             lines.append(f"  [blend {weight * 100:.1f}%] {name}")
         if plan["blend_rows"]:

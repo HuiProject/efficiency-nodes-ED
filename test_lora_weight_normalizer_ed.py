@@ -1,9 +1,10 @@
 import unittest
 
 from ed_lora_normalizer import (
+    DEFAULT_EXCLUDE_STRENGTH, EXCLUDE_STRENGTH_MAX, EXCLUDE_STRENGTH_MIN,
     MAX_EXCLUDE_LORAS, ROUNDING_OPTIONS, build_normalizer_plan,
-    format_normalizer_report, parse_exclude_rows, resolve_exclusions,
-    resolve_rounding, round_strength,
+    format_normalizer_report, parse_exclude_rows, resolve_exclude_plan,
+    resolve_exclude_strength, resolve_exclusions, resolve_rounding, round_strength,
 )
 
 
@@ -24,7 +25,7 @@ class TestEDLoraNormalizer(unittest.TestCase):
             "exclude_lora_4": "Moss\\beyond_count.safetensors",
         })
         self.assertEqual(count, 3)
-        self.assertEqual(rows, [(1, "Moss\\a.safetensors")])
+        self.assertEqual(rows, [(1, "Moss\\a.safetensors", 1.0)])
 
     def test_parse_exclude_rows_respects_row_toggle(self):
         count, rows = parse_exclude_rows(2, {
@@ -34,15 +35,40 @@ class TestEDLoraNormalizer(unittest.TestCase):
             "exclude_lora_2_toggle": True,
         })
         self.assertEqual(count, 2)
-        self.assertEqual(rows, [(2, "Moss\\b.safetensors")])
+        self.assertEqual(rows, [(2, "Moss\\b.safetensors", 1.0)])
 
     def test_parse_exclude_rows_missing_toggle_defaults_enabled(self):
         _, rows = parse_exclude_rows(1, {"exclude_lora_1": "Moss\\a.safetensors"})
-        self.assertEqual(rows, [(1, "Moss\\a.safetensors")])
+        self.assertEqual(rows, [(1, "Moss\\a.safetensors", 1.0)])
         _, rows_off = parse_exclude_rows(1, {
             "exclude_lora_1": "Moss\\a.safetensors", "exclude_lora_1_toggle": 0,
         })
         self.assertEqual(rows_off, [])
+
+    def test_parse_exclude_rows_strength_multiplier(self):
+        _, rows = parse_exclude_rows(4, {
+            "exclude_lora_1": "Moss\\a.safetensors",
+            "exclude_lora_1_strength": 0.5,
+            "exclude_lora_2": "Moss\\b.safetensors",
+            "exclude_lora_2_strength": "bogus",
+            "exclude_lora_3": "Moss\\c.safetensors",
+            "exclude_lora_3_strength": -5,
+            "exclude_lora_4": "Moss\\d.safetensors",
+            "exclude_lora_4_strength": 99,
+        })
+        self.assertEqual(rows, [
+            (1, "Moss\\a.safetensors", 0.5),
+            (2, "Moss\\b.safetensors", 1.0),
+            (3, "Moss\\c.safetensors", 0.0),
+            (4, "Moss\\d.safetensors", 10.0),
+        ])
+        self.assertEqual(DEFAULT_EXCLUDE_STRENGTH, 1.0)
+        self.assertEqual(resolve_exclude_strength(None), 1.0)
+        self.assertEqual(resolve_exclude_strength(""), 1.0)
+        self.assertEqual(resolve_exclude_strength("nan"), 1.0)
+        self.assertEqual(resolve_exclude_strength("0.25"), 0.25)
+        self.assertEqual(resolve_exclude_strength(EXCLUDE_STRENGTH_MIN - 1), EXCLUDE_STRENGTH_MIN)
+        self.assertEqual(resolve_exclude_strength(EXCLUDE_STRENGTH_MAX + 1), EXCLUDE_STRENGTH_MAX)
 
     def test_parse_exclude_rows_clamps_to_max_and_survives_bad_input(self):
         self.assertEqual(parse_exclude_rows(999, {})[0], MAX_EXCLUDE_LORAS)
@@ -210,9 +236,61 @@ class TestEDLoraNormalizer(unittest.TestCase):
         report = format_normalizer_report(plan, ["Moss\\missing.safetensors"])
         self.assertIn("NORMALIZE MODE", report)
         self.assertIn("Target Total Weight: 2.00", report)
-        self.assertIn("Excluded (kept at original strength):", report)
+        self.assertIn("Excluded (applied separately, final = Power Loader strength x multiplier):", report)
         self.assertIn("[excluded]", report)
         self.assertIn("Moss\\missing.safetensors", report)
+        self.assertIn("Moss\\accel_4step.safetensors: 1.000 x 1.00 -> 1.000", report)
+        self.assertIn("Excluded Final Total: 1.000", report)
+
+    def test_excluded_strength_multiplier_scales_final_model_strength(self):
+        # 用户示例：Power Loader 里 0.8 的排除 LoRA，该行倍率调到 0.5 -> 最终 0.4。
+        stack = [("Moss\\a.safetensors", 0.8, 1.0), ("Moss\\b.safetensors", 0.2, 1.0)]
+        keys, names, multipliers, unknown = resolve_exclude_plan(
+            [(1, "Moss\\a.safetensors", 0.5)], stack=stack
+        )
+        self.assertEqual(names, ["Moss\\a.safetensors"])
+        self.assertEqual(unknown, [])
+        self.assertEqual(multipliers[keys[0]], 0.5)
+
+        plan = build_normalizer_plan(stack, "normalize", 1.0, keys,
+                                     excluded_multipliers=multipliers)
+        by_name = {item["name"]: item for item in plan["items"]}
+        self.assertEqual(by_name["Moss\\a.safetensors"]["multiplier"], 0.5)
+        self.assertAlmostEqual(by_name["Moss\\a.safetensors"]["applied"], 0.4)
+        self.assertAlmostEqual(plan["excluded_final_total"], 0.4)
+        self.assertAlmostEqual(plan["original_total"], 0.2)
+        self.assertAlmostEqual(plan["factor"], 5.0)
+        self.assertAlmostEqual(by_name["Moss\\b.safetensors"]["applied"], 1.0)
+        report = format_normalizer_report(plan)
+        self.assertIn("Moss\\a.safetensors: 0.800 x 0.50 -> 0.400", report)
+        self.assertIn("[excluded] Moss\\a.safetensors: 0.800 x 0.50 -> 0.400", report)
+        self.assertIn("Excluded Final Total: 0.400", report)
+
+        blend_plan = build_normalizer_plan(stack, "blend", 0.5, keys,
+                                           excluded_multipliers=multipliers)
+        blend_by = {item["name"]: item for item in blend_plan["items"]}
+        self.assertAlmostEqual(blend_by["Moss\\a.safetensors"]["applied"], 0.4)
+        self.assertEqual(blend_plan["blend_rows"], [("Moss\\b.safetensors", 1.0)])
+        self.assertIn("Moss\\a.safetensors: 0.800 x 0.50 -> 0.400",
+                      format_normalizer_report(blend_plan))
+
+        zero_plan = build_normalizer_plan(stack, "normalize", 1.0, keys,
+                                          excluded_multipliers={keys[0]: 0.0})
+        zero_by = {item["name"]: item for item in zero_plan["items"]}
+        self.assertEqual(zero_by["Moss\\a.safetensors"]["applied"], 0.0)
+        self.assertEqual(zero_plan["excluded_final_total"], 0.0)
+
+    def test_resolve_exclude_plan_duplicate_rows_keep_first_multiplier(self):
+        keys, names, multipliers, unknown = resolve_exclude_plan(
+            [(1, "moss/accel_4step.safetensors", 0.5),
+             (2, "Moss\\ACCEL_4STEP.safetensors", 2.0),
+             (3, "Moss\\missing.safetensors", 0.5)],
+            stack=self.stack,
+        )
+        self.assertEqual(names, [self.accel])
+        self.assertEqual(len(keys), 1)
+        self.assertEqual(multipliers[keys[0]], 0.5)
+        self.assertEqual(unknown, ["Moss\\missing.safetensors"])
 
     def test_report_header_counts_above_target_lines(self):
         keys, _, _ = resolve_exclusions([self.accel], stack=self.stack)
@@ -256,6 +334,8 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertEqual(LoRAWeightNormalizerED.RETURN_NAMES, ("MODEL", "INFO"))
         # optional wildcard accepts dynamically submitted exclude_lora_N rows
         self.assertIn("exclude_lora_7", types["optional"])
+        self.assertIn("exclude_lora_7_toggle", types["optional"])
+        self.assertIn("exclude_lora_7_strength", types["optional"])
 
 
 if __name__ == "__main__":

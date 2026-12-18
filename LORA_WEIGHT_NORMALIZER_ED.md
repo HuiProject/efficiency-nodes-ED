@@ -27,8 +27,9 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 | `target_weight` | 0–10，默认 1.0 |
 | `rounding` | 强度四舍五入（在 `target_weight` 下方）：`关闭`（默认，保留全精度）/ `保留1位小数点` / `保留2位小数点`。对归一化后（及 blend 合并体）的最终应用强度按十进制半进位（四舍五入）取整；**应用总权重会在 target_weight 附近浮动**。例（factor 0.64）：`0.200 -> 0.128` 保留2位=`0.13`、保留1位=`0.1`；`0.400 -> 0.256` 保留2位=`0.26`、保留1位=`0.3`。排除行保持原强度不受影响。 |
 | `exclude_count` | 排除行数量（0–50）；前端 `＋ 排除 LoRA` / `－ 排除 LoRA` 按钮与数字控件均可调整 |
-| `exclude_lora_1..N` | 前端动态行（node-owned 合并条：左侧开关 + 右侧 LoRA 名，与 `XY Input: LoRA Sweep ED` 同款），候选 = 所连 Power Loader 的全部行（含已关闭行）；保存于 `widgets_values` |
+| `exclude_lora_1..N` | 前端动态行（node-owned 合并条：左侧开关 + 中间 LoRA 名 + 右侧 `◀ 1.00 ▶` 强度倍率，候选 = 所连 Power Loader 的全部行含已关闭行）；保存于 `widgets_values` |
 | `exclude_lora_1..N_toggle` | 每行的隐藏布尔开关（随行序列化）；`false` 时该行保留但不参与排除，等价于取消勾选而不删行；缺省按 `true` 兼容旧存档 |
+| `exclude_lora_1..N_strength` | 每行的隐藏数值倍率（默认 `1.0`，范围 0–10，2 位小数；点击行右侧 `◀`/`▶` 每次 ±0.05，点中间数值弹出输入框）。与 Power Loader 里该 LoRA 的模型强度相乘得到最终强度：原 0.8 × 0.5 = **0.4**；设为 0 即不应用该 LoRA。仅排除行生效，不参与归一化求和。 |
 
 | 输出 | 说明 |
 |---|---|
@@ -38,9 +39,9 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 ## 排除（exclude）语义
 
 `XY Input: LoRA Sweep ED` 的候选与名称比较同样来自所连 Power Loader 的堆栈。
-排除行**不参与归一化求和**，但**仍然按 Power Loader 里的原强度单独应用**。
-典型用例：`moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors`（4 步加速
-LoRA）保持 1.0，其余风格 LoRA 归一到 `target_weight`：
+排除行**不参与归一化求和**，但仍**单独应用**，最终强度 = Power Loader 原模型强度 ×
+该行右侧倍率（默认 1.0）。典型用例：`moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors`
+（4 步加速 LoRA）排除并保持 1.0（或倍率调到 0.5 → 0.5），其余风格 LoRA 归一到 `target_weight`：
 
 ```text
 === NORMALIZE MODE ===
@@ -52,14 +53,18 @@ Original Total (included): 10.6000     # 不含被排除的 1.000
 Normalization Factor: 0.7547           # target 8.0 / 10.6000
 Strength Rounding: 关闭
 Applied Total (included): 8.0000
-[excluded] Moss\moss_sft_4step_...: 1.000 (kept)
-Moss\figz_style-Moss.safetensors: 1.000 -> 0.755
+Excluded (applied separately, final = Power Loader strength x multiplier):
+  Moss\moss_sft_4step_...: 1.000 x 0.50 -> 0.500
+Excluded Final Total: 0.500
+Applied LoRAs:
+  [excluded] Moss\moss_sft_4step_...: 1.000 x 0.50 -> 0.500
+  Moss\figz_style-Moss.safetensors: 1.000 -> 0.755
 ```
 
-- 名称比较用 `normalize_name`（`/` 与 `\` 等价、大小写无关）；重复选择只算一次。
-- 每行左侧的药丸开关=该行是否生效（关掉时行保留、LoRA 仍参与归一化，只是不排除）；点击右侧名称弹出候选菜单（同 Sweep 行）。
+- 名称比较用 `normalize_name`（`/` 与 `\` 等价、大小写无关）；重复选择只算一次（取首个有效行的倍率）。
+- 每行左侧的药丸开关=该行是否生效（关掉时行保留、LoRA 仍参与归一化，只是不排除）；点击 LoRA 名弹出候选菜单（同 Sweep 行）；右侧 `◀ 1.00 ▶` 为强度倍率（点箭头 ±0.05，点数值弹出输入框，0–10，默认 1.0），与 Power Loader 原强度相乘：0.8 × 0.5 → 最终 0.4。
 - 未知/过期名称只会打印 `unknown exclude rows ignored`，不会中断执行。
-- `blend` 模式下：排除行先按原强度应用，未排除行按 `abs(strength)/sum(abs)`
+- `blend` 模式下：排除行先按「原强度 × 倍率」应用，未排除行按 `abs(strength)/sum(abs)`
   加权合并后以 `target_weight` 应用（与 Star 的 blend 张量级合并一致）。
 - 模型侧只应用 MODEL（与 Star 节点一致，不返回 CLIP）。
 
