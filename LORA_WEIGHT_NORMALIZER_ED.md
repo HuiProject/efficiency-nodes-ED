@@ -1,0 +1,69 @@
+# LoRA Weight Normalizer ED（LORA_PIPE）
+
+`LoRA Weight Normalizer 💬ED` 复刻 StarNodes 的 `⭐ Star Dynamic LoRA Weight`
+（normalize / blend），但**不需要在节点里手动填写 LoRA 与强度**：它直接读取
+`Power Lora Loader 💬ED (LORA_STACK).LORA_PIPE` 的启用堆栈、基础模型与强度
+（与 `XY Input: LoRA Sweep 💬ED` 相同的数据来源）。
+
+## 接线
+
+```text
+UNETLoader ──> Power Lora Loader ED.model
+Power Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer ED.lora_pipe
+LoRA Weight Normalizer ED.MODEL ──> Context Big ED.model（或 If/Else 开关的 on_true）
+```
+
+`Power Lora Loader ED` 仍按原方式输出 `CONTEXT` / `LORA_PIPE`；归一化节点从
+`lora_pipe.base_model` 重新应用堆栈，因此启用开关为 true 时 `Context Big` 的
+`model` 被归一化结果覆盖（与 Star 节点的用法一致）。XY LoRA Sweep 仍依赖
+Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
+
+## 输入 / 输出
+
+| 输入 | 说明 |
+|---|---|
+| `lora_pipe` | `ED_LORA_PIPE`，来自 `Power Lora Loader 💬ED`（也必须连接它的 `model` 输入） |
+| `mode` | `normalize`（缩放强度使未排除行总权重 = `target_weight`）或 `blend`（把未排除行按相对权重平均合并成一个 LoRA，再以 `target_weight` 应用） |
+| `target_weight` | 0–10，默认 1.0 |
+| `exclude_count` | 排除行数量（0–50）；前端 `＋ 排除 LoRA` / `－ 排除 LoRA` 按钮与数字控件均可调整 |
+| `exclude_lora_1..N` | 前端动态行（node-owned combo，保存于 `widgets_values`），候选 = 所连 Power Loader 的全部行（含已关闭行），无来自全局 LoRA 目录 |
+
+| 输出 | 说明 |
+|---|---|
+| `MODEL` | 归一化/合并后的模型 |
+| `INFO` | 与 Star 节点同风格的应用明细文本（含缩放系数、排除行、逐行前后强度） |
+
+## 排除（exclude）语义
+
+`XY Input: LoRA Sweep ED` 的候选与名称比较同样来自所连 Power Loader 的堆栈。
+排除行**不参与归一化求和**，但**仍然按 Power Loader 里的原强度单独应用**。
+典型用例：`moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors`（4 步加速
+LoRA）保持 1.0，其余风格 LoRA 归一到 `target_weight`：
+
+```text
+Original Total (included): 10.6000     # 不含被排除的 1.000
+Normalization Factor: 0.2830           # target 3.0 / 10.6000
+[excluded] Moss\moss_sft_4step_...: 1.000 (kept)
+Moss\figz_style-Moss.safetensors: 1.000 -> 0.283
+```
+
+- 名称比较用 `normalize_name`（`/` 与 `\` 等价、大小写无关）；重复选择只算一次。
+- 未知/过期名称只会打印 `unknown exclude rows ignored`，不会中断执行。
+- `blend` 模式下：排除行先按原强度应用，未排除行按 `abs(strength)/sum(abs)`
+  加权合并后以 `target_weight` 应用（与 Star 的 blend 张量级合并一致）。
+- 模型侧只应用 MODEL（与 Star 节点一致，不返回 CLIP）。
+
+## 边界日志
+
+```text
+[ED-CORE] LoRA Weight Normalizer mode=normalize target=3.00 pipe=<fp> stack=36 included=35 excluded=1 factor=0.2927 exclude_rows=1
+[ED-UI] Normalizer exclude row created { node, index, lora }
+[ED-UI] Normalizer count changed { node, count }
+```
+
+## 测试
+
+```powershell
+$env:PYTHONPATH = "I:\ComfyUI\ComfyUI"
+I:\ComfyUI\python\python.exe -m unittest test_lora_weight_normalizer_ed -v   # 在 efficiency-nodes-ED 目录运行
+```

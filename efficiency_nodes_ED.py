@@ -75,6 +75,18 @@ try:
     from .krea2_nag_ed import NODE_CLASS_MAPPINGS as KREA2_NAG_ED_MAPPINGS
 except ImportError:
     from krea2_nag_ed import NODE_CLASS_MAPPINGS as KREA2_NAG_ED_MAPPINGS
+try:
+    from .ed_lora_normalizer import (
+        MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
+        parse_exclude_rows, resolve_exclusions, build_normalizer_plan,
+        format_normalizer_report,
+    )
+except ImportError:
+    from ed_lora_normalizer import (
+        MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
+        parse_exclude_rows, resolve_exclusions, build_normalizer_plan,
+        format_normalizer_report,
+    )
 
 sys.path.remove(comfy_dir)
 
@@ -3743,6 +3755,140 @@ class EDLoraSweep:
         )
         return (result, plan, axis, lora_names)
 
+# <N> LoRA 权重归一化：自动读取 Power Lora Loader ED 的启用堆栈，复刻
+# Star Dynamic LoRA Weight 的 normalize / blend 数学；不需要手动复制 LoRA 行，
+# 只暴露 mode / target_weight / 排除行（排除行不参与归一化、按原强度单独应用）。
+class LoRAWeightNormalizerED:
+    MAX_EXCLUDE_LORAS = NORM_MAX_EXCLUDE_LORAS
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "lora_pipe": ("ED_LORA_PIPE",),
+                "mode": (["normalize", "blend"], {
+                    "default": "normalize",
+                    "tooltip": "normalize: 缩放 LoRA 强度使（未排除行）总权重=target_weight；"
+                               "blend: 把未排除行按相对权重合并成一个 LoRA 再以 target_weight 应用。",
+                }),
+                "target_weight": ("FLOAT", {
+                    "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01,
+                    "tooltip": "normalize: 归一化后的总权重；blend: 合并 LoRA 的强度。",
+                }),
+                "exclude_count": ("INT", {
+                    "default": 0, "min": 0, "max": cls.MAX_EXCLUDE_LORAS, "step": 1,
+                    "tooltip": "排除行数量（不参与归一化，保持 Power Lora Loader 里的原强度）。",
+                }),
+            },
+            # 动态排除行由前端按 exclude_count 创建：exclude_lora_1..N（候选来自
+            # 所连 Power Lora Loader 的堆栈）。没有静态可选插槽。
+            "optional": _FlexibleLoraInputs({}),
+        }
+
+    RETURN_TYPES = ("MODEL", "STRING")
+    RETURN_NAMES = ("MODEL", "INFO")
+    FUNCTION = "apply_normalized"
+    CATEGORY = "Efficiency Nodes/Loaders"
+    DESCRIPTION = (
+        "复刻 Star LoRA Weight Normalizer：从 Power Lora Loader ED 的 LORA_PIPE 自动读取"
+        "启用堆栈与强度，按 mode/target_weight 归一化；排除行保持原强度单独应用。"
+    )
+
+    @staticmethod
+    def _lora_path(name):
+        if os.path.isabs(str(name)):
+            return str(name)
+        return folder_paths.get_full_path_or_raise("loras", name)
+
+    def _load_lora_file(self, name):
+        return comfy.utils.load_torch_file(self._lora_path(name), safe_load=True)
+
+    def _apply_one(self, model, name, strength_model):
+        if os.path.isabs(str(name)):
+            lora = self._load_lora_file(name)
+            model_out, _ = comfy.sd.load_lora_for_models(model, None, lora, strength_model, 0.0)
+            return model_out
+        model_out, _ = nodes.LoraLoader().load_lora(model, None, name, strength_model, 0.0)
+        return model_out
+
+    def _blend_loras(self, blend_rows):
+        """加权平均合并多个 LoRA（与 Star 的 blend 相同的张量级合并）。"""
+        merged = {}
+        skipped = []
+        for name, weight in blend_rows:
+            lora = self._load_lora_file(name)
+            for key, tensor in lora.items():
+                if not torch.is_tensor(tensor):
+                    skipped.append((name, key))
+                    continue
+                if key in merged:
+                    merged[key] = merged[key] + tensor * weight
+                else:
+                    merged[key] = tensor.float() * weight
+        if skipped:
+            print(f"[ED-NORM] blend: skipped {len(skipped)} non-tensor entries "
+                  f"(first: {skipped[:3]})")
+        return merged
+
+    def apply_normalized(self, lora_pipe, mode="normalize", target_weight=1.0,
+                         exclude_count=0, **kwargs):
+        original_pipe = lora_pipe
+        pipe = _resolve_ed_lora_pipe(lora_pipe)
+        if not isinstance(pipe, EDLoraPipe):
+            raise ValueError(
+                "LoRA Weight Normalizer ED 未收到有效的 ED_LORA_PIPE；"
+                "请连接 Power Lora Loader ED 的 LORA_PIPE 输出，"
+                f"收到类型={type(original_pipe).__name__}。"
+            )
+        base_model = getattr(pipe, "base_model", None)
+        if base_model is None:
+            raise ValueError(
+                "LoRA Weight Normalizer ED 的 lora_pipe.base_model 为空；"
+                "请确认 Power Lora Loader ED 的 MODEL 输入已连接。"
+            )
+
+        count, rows = parse_exclude_rows(exclude_count, kwargs, self.MAX_EXCLUDE_LORAS)
+        excluded_keys, excluded_names, unknown = resolve_exclusions(
+            [row[1] for row in rows], getattr(pipe, "available_loras", []), pipe.stack
+        )
+        if unknown:
+            print(f"[ED-NORM] unknown exclude rows ignored: {unknown}")
+        plan = build_normalizer_plan(pipe.stack, mode, target_weight, excluded_keys)
+        print(
+            f"[ED-CORE] LoRA Weight Normalizer mode={plan['mode']} "
+            f"target={plan['target_weight']:.2f} pipe={pipe.fingerprint} "
+            f"stack={len(pipe.stack)} included={len(plan['included_names'])} "
+            f"excluded={len(plan['excluded_names'])} factor={plan['factor']:.4f} "
+            f"exclude_rows={count}"
+        )
+        report = format_normalizer_report(plan, unknown)
+        print(report)
+
+        model_out = base_model
+        if plan["mode"] == "normalize":
+            for item in plan["items"]:
+                strength = float(item["applied"])
+                if strength == 0.0:
+                    print(f"  [ED-NORM] skip zero-strength row: {item['name']}")
+                    continue
+                model_out = self._apply_one(model_out, item["name"], strength)
+        else:
+            for item in plan["items"]:
+                if not item["excluded"]:
+                    continue
+                strength = float(item["source"])
+                if strength == 0.0:
+                    continue
+                model_out = self._apply_one(model_out, item["name"], strength)
+            if plan["blend_rows"]:
+                merged = self._blend_loras(plan["blend_rows"])
+                if merged:
+                    model_out, _ = comfy.sd.load_lora_for_models(
+                        model_out, None, merged, plan["target_weight"], 0.0
+                    )
+        return (model_out, report)
+
+
 NODE_CLASS_MAPPINGS = {
     #ED
     "Context Big 💬ED": ContextBig_ED,
@@ -3771,6 +3917,8 @@ NODE_CLASS_MAPPINGS = {
     # legacy efficiency-nodes plugin just to build the sampler script.
     "XY Plot": EDXYPlot,
     "XY Input: LoRA Sweep 💬ED": EDLoraSweep,
+    # ED 原生 LoRA 权重归一化：自动读取 Power Loader 的 LORA_PIPE 堆栈。
+    "LoRA Weight Normalizer 💬ED": LoRAWeightNormalizerED,
     
     "FaceDetailer 💬ED": FaceDetailer_ED,
     "MaskDetailer 💬ED": MaskDetailer_ED,

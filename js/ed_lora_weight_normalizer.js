@@ -1,0 +1,344 @@
+import { app } from "../../scripts/app.js";
+
+// ED-owned LoRA Weight Normalizer UI.
+//
+// The backend node only declares `mode`, `target_weight` and `exclude_count`.
+// Every `exclude_lora_N` row below is a real node-owned LiteGraph combo widget
+// created on demand and serialized with the node; its candidates come from the
+// stack of the connected Power Lora Loader (same origin walk as the ED LoRA
+// Sweep / Plot rows), never from the global LoRA directory.
+//
+// `exclude_count` is authoritative (like the Sweep nodes' `lora_count`): the
+// +/- buttons and the number widget both drive ensureRows(), which adds or
+// removes the real widgets and resizes the node so no ghost row survives a
+// redraw or reload.
+const MAX_ROWS = 50;
+const ROW_RE = /^exclude_lora_(\d+)$/;
+
+function isNormalizer(nodeOrData) {
+    return [nodeOrData?.name, nodeOrData?.comfyClass, nodeOrData?.type, nodeOrData?.title]
+        .some(value => String(value || "").includes("LoRA Weight Normalizer"));
+}
+
+function widget(node, name) {
+    return (node.widgets || []).find(item => item.name === name);
+}
+
+function countValue(value, fallback) {
+    const candidate = value && typeof value === "object" ? value.value : value;
+    const parsed = Number(candidate);
+    return Number.isFinite(parsed) ? parsed : Number(fallback) || 0;
+}
+
+// Walk the connected Power Loader rows (optionally through Context Big) exactly
+// like ed_lora_sweep_dynamic.js so the exclude candidates always mirror the
+// stack the pipe was built from.
+function loraNamesFromOrigin(origin, seen = new Set()) {
+    if (!origin || seen.has(origin.id)) return [];
+    seen.add(origin.id);
+
+    const names = [];
+    for (const item of origin.widgets || []) {
+        const value = item.value;
+        if (value && typeof value === "object" && typeof value.lora === "string" &&
+            value.lora && !names.includes(value.lora)) {
+            names.push(value.lora);
+        }
+    }
+    if (names.length) return names;
+
+    for (const inputName of ["lora_pipe", "base_ctx"]) {
+        const input = (origin.inputs || []).find(item => item.name === inputName);
+        const link = input?.link != null ? app.graph?.links?.[input.link] : null;
+        const upstream = link ? app.graph?.getNodeById(link.origin_id) : null;
+        for (const name of loraNamesFromOrigin(upstream, seen)) {
+            if (!names.includes(name)) names.push(name);
+        }
+    }
+    return names;
+}
+
+function connectedStackNames(node) {
+    const input = (node.inputs || []).find(item => item.name === "lora_pipe");
+    const link = input?.link != null ? app.graph?.links?.[input.link] : null;
+    const origin = link ? app.graph?.getNodeById(link.origin_id) : null;
+    // During graph restore a node can be created before its links are attached;
+    // keep saved row values intact until the connection is visible.
+    if (!origin) return null;
+    return ["None", ...loraNamesFromOrigin(origin)];
+}
+
+function refreshChoices(node) {
+    const choices = connectedStackNames(node);
+    if (!choices) return;
+    for (let index = 1; index <= MAX_ROWS; index++) {
+        const item = widget(node, `exclude_lora_${index}`);
+        if (!item) continue;
+        item.options = item.options || {};
+        item.options.values = choices;
+        if (!choices.includes(item.value)) item.value = "None";
+    }
+}
+
+// Vanilla LiteGraph in some ComfyUI builds has no stable removeWidget method on
+// every node class; prefer the node API and fall back to a deterministic splice.
+function removeWidgetSafe(node, item) {
+    if (!item || !Array.isArray(node.widgets)) return;
+    const index = node.widgets.indexOf(item);
+    if (index < 0) return;
+    if (typeof node.removeWidget === "function") {
+        try {
+            node.removeWidget(item);
+            if (!node.widgets.includes(item)) return;
+        } catch (error) {
+            console.debug("[ED-UI] Normalizer removeWidget fallback", error);
+        }
+    }
+    node.widgets.splice(index, 1);
+    item.onRemove?.();
+}
+
+function insertBeforeButtons(node, item) {
+    if (!item || !Array.isArray(node.widgets)) return;
+    const at = node.widgets.indexOf(item);
+    if (at >= 0) node.widgets.splice(at, 1);
+    const buttons = (node.__edNormButtons || []).filter(btn => node.widgets.includes(btn));
+    const index = buttons.length
+        ? Math.min(...buttons.map(btn => node.widgets.indexOf(btn)))
+        : node.widgets.length;
+    node.widgets.splice(index, 0, item);
+}
+
+function rowIndexes(node) {
+    const indexes = [];
+    for (const item of node.widgets || []) {
+        const match = ROW_RE.exec(item.name || "");
+        if (match) indexes.push(Number(match[1]));
+    }
+    return indexes;
+}
+
+function addRow(node, index, value = "None") {
+    const choices = connectedStackNames(node) || ["None"];
+    const row = node.addWidget("combo", `exclude_lora_${index}`, value ?? "None", () => {
+        node.setDirtyCanvas?.(true, true);
+    }, { values: choices, serialize: true });
+    if (row) {
+        row.label = `排除 ${index}`;
+        row.serialize = true;
+        insertBeforeButtons(node, row);
+    }
+    console.debug("[ED-UI] Normalizer exclude row created", { node: node.id, index, lora: row?.value });
+    return row;
+}
+
+function removeRow(node, index) {
+    removeWidgetSafe(node, widget(node, `exclude_lora_${index}`));
+}
+
+function ensureRows(node, requested) {
+    const count = Math.max(0, Math.min(MAX_ROWS, Number(requested) || 0));
+    const indexes = rowIndexes(node);
+    const current = indexes.length ? Math.max(...indexes) : 0;
+    for (let index = current + 1; index <= count; index++) addRow(node, index);
+    for (let index = current; index > count; index--) removeRow(node, index);
+    node.setSize?.([node.size[0], node.computeSize()[1]]);
+    node.setDirtyCanvas?.(true, true);
+    return count;
+}
+
+function syncRows(node, requested) {
+    const count = ensureRows(node, requested);
+    refreshChoices(node);
+    const countWidget = widget(node, "exclude_count");
+    if (countWidget && Number(countWidget.value) !== count) countWidget.value = count;
+    return count;
+}
+
+function changeCount(node, delta) {
+    const countWidget = widget(node, "exclude_count");
+    const current = Math.max(0, Math.min(MAX_ROWS, countValue(countWidget?.value, 0)));
+    const next = Math.max(0, Math.min(MAX_ROWS, current + delta));
+    if (next === current) return;
+    node.__edNormSyncing = true;
+    try {
+        if (countWidget) countWidget.value = next;
+        syncRows(node, next);
+        console.debug("[ED-UI] Normalizer count changed", { node: node.id, count: next });
+    } finally {
+        node.__edNormSyncing = false;
+    }
+}
+
+const BUTTON_LABELS = [
+    ["ed_norm_add_exclude", "＋ 排除 LoRA"],
+    ["ed_norm_remove_exclude", "－ 排除 LoRA"],
+];
+
+function addButton(node, name, label, callback) {
+    // The second addWidget argument is the widget's internal key (prompt /
+    // serialization name); `label` is the visible caption. Assigning
+    // `button.name` afterwards would reset the label back to the key.
+    const button = node.addWidget("button", name, null, callback, { label, serialize: false });
+    if (button) {
+        button.label = label;
+        button.serialize = false;
+        button.options = button.options || {};
+        button.options.serialize = false;
+    }
+    return button;
+}
+
+// During nodeCreated the frontend widget store is not registered yet, so the
+// `label` setter is a silent no-op there. Re-apply captions once the store is
+// live (afterConfigureGraph / periodic refresh).
+function applyButtonLabels(node) {
+    for (const [name, label] of BUTTON_LABELS) {
+        const button = widget(node, name);
+        if (button && button.label !== label) button.label = label;
+    }
+}
+
+function restoreSavedRows(node) {
+    if (node.__edNormRowsRestored) return;
+    const saved = node.__edNormSavedValues;
+    const named = node.__edNormSavedNamed;
+    const countWidget = widget(node, "exclude_count");
+    let count = Number(countWidget?.value);
+
+    // Current format: widgets_values = [mode, target_weight, exclude_count,
+    // exclude_lora_1, ...]; named values win when present.
+    if (Array.isArray(saved)) {
+        if (saved[0] !== undefined && widget(node, "mode")) widget(node, "mode").value = saved[0];
+        if (saved[1] !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = saved[1];
+        if (Number.isFinite(Number(saved[2]))) count = Number(saved[2]);
+    }
+    if (named && typeof named === "object") {
+        if (named.mode !== undefined && widget(node, "mode")) widget(node, "mode").value = named.mode;
+        if (named.target_weight !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = named.target_weight;
+        if (named.exclude_count !== undefined) count = Number(named.exclude_count);
+    }
+    if (!Number.isFinite(count)) count = 0;
+    count = Math.max(0, Math.min(MAX_ROWS, count));
+    if (countWidget) countWidget.value = count;
+    ensureRows(node, count);
+    for (let index = 1; index <= count; index++) {
+        const row = widget(node, `exclude_lora_${index}`);
+        if (!row) continue;
+        let value;
+        if (named && typeof named === "object" && named[`exclude_lora_${index}`] !== undefined) {
+            value = named[`exclude_lora_${index}`];
+        } else if (Array.isArray(saved) && saved[2 + index] !== undefined) {
+            value = saved[2 + index];
+        }
+        if (value !== undefined) row.value = value;
+    }
+    refreshChoices(node);
+    node.__edNormRowsRestored = true;
+}
+
+function initialize(node) {
+    if (!isNormalizer(node) || node.__edNormInitialized) return;
+    node.__edNormInitialized = true;
+    node.serialize_widgets = true;
+
+    node.__edNormButtons = [
+        addButton(node, "ed_norm_add_exclude", "＋ 排除 LoRA", () => changeCount(node, 1)),
+        addButton(node, "ed_norm_remove_exclude", "－ 排除 LoRA", () => changeCount(node, -1)),
+    ];
+
+    const countWidget = widget(node, "exclude_count");
+    if (countWidget) {
+        const originalCallback = countWidget.callback;
+        countWidget.callback = function (value) {
+            originalCallback?.apply(this, arguments);
+            if (node.__edNormSyncing) return;
+            syncRows(node, countValue(value, countWidget.value));
+            console.debug("[ED-UI] Normalizer count callback", { node: node.id, count: countWidget.value });
+        };
+    }
+
+    const originalOnWidgetChanged = node.onWidgetChanged;
+    node.onWidgetChanged = function (name, value, changedWidget) {
+        const result = originalOnWidgetChanged?.apply(this, arguments);
+        const widgetName = typeof name === "string" ? name : name?.name ?? changedWidget?.name;
+        if (this.__edNormSyncing) return result;
+        if (widgetName === "exclude_count") {
+            this.__edNormSyncing = true;
+            try {
+                const current = countValue(
+                    typeof name === "object" ? name.value : value,
+                    countWidget?.value,
+                );
+                syncRows(this, current);
+            } finally {
+                this.__edNormSyncing = false;
+            }
+        } else if (typeof widgetName === "string" && widgetName.startsWith("exclude_lora_")) {
+            this.setDirtyCanvas?.(true, true);
+        }
+        return result;
+    };
+
+    // Some frontend edit paths change widget values without the legacy callback
+    // or node hook; reconcile once per draw so stale rows can never survive.
+    const originalDrawForeground = node.onDrawForeground;
+    node.onDrawForeground = function (ctx) {
+        if (!this.__edNormSyncing) {
+            const count = Math.max(0, Math.min(MAX_ROWS, countValue(widget(this, "exclude_count")?.value, 0)));
+            const indexes = rowIndexes(this);
+            const actual = indexes.length ? Math.max(...indexes) : 0;
+            if (actual !== count) {
+                this.__edNormSyncing = true;
+                try { ensureRows(this, count); refreshChoices(this); } finally { this.__edNormSyncing = false; }
+            }
+        }
+        return originalDrawForeground?.apply(this, arguments);
+    };
+
+    const originalConnections = node.onConnectionsChange;
+    node.onConnectionsChange = function () {
+        const result = originalConnections?.apply(this, arguments);
+        refreshChoices(this);
+        return result;
+    };
+
+    ensureRows(node, countValue(countWidget?.value, 0));
+    refreshChoices(node);
+    applyButtonLabels(node);
+    setTimeout(() => applyButtonLabels(node), 0);
+}
+
+app.registerExtension({
+    name: "ED.LoRAWeightNormalizer",
+    async beforeRegisterNodeDef(nodeType, nodeData) {
+        if (!isNormalizer(nodeData) || nodeType.prototype.__edNormPatched) return;
+        nodeType.prototype.__edNormPatched = true;
+        const originalConfigure = nodeType.prototype.onConfigure;
+        nodeType.prototype.onConfigure = function (info) {
+            this.__edNormSavedValues = info?.widgets_values;
+            this.__edNormSavedNamed = info?.widgets_values_named;
+            return originalConfigure?.apply(this, arguments);
+        };
+    },
+    nodeCreated(node) { initialize(node); },
+    async afterConfigureGraph() {
+        for (const node of app.graph?._nodes || []) {
+            initialize(node);
+            if (isNormalizer(node)) {
+                restoreSavedRows(node);
+                applyButtonLabels(node);
+            }
+        }
+    },
+});
+
+// Power Loader rows are editable after the graph is connected; refresh only
+// existing combo options (no widgets or page-level menus are created here).
+setInterval(() => {
+    for (const node of app.graph?._nodes || []) {
+        if (!isNormalizer(node)) continue;
+        refreshChoices(node);
+        applyButtonLabels(node);
+    }
+}, 1000);
