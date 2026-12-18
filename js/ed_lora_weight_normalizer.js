@@ -3,10 +3,12 @@ import { app } from "../../scripts/app.js";
 // ED-owned LoRA Weight Normalizer UI.
 //
 // The backend node only declares `mode`, `target_weight` and `exclude_count`.
-// Every `exclude_lora_N` row below is a real node-owned LiteGraph combo widget
-// created on demand and serialized with the node; its candidates come from the
-// stack of the connected Power Lora Loader (same origin walk as the ED LoRA
-// Sweep / Plot rows), never from the global LoRA directory.
+// Every exclude row below is a real node-owned LiteGraph widget pair:
+//   exclude_lora_N          combined toggle + name bar (ed_norm_lora_row)
+//   exclude_lora_N_toggle   hidden boolean toggle (serialized, like Sweep)
+// created on demand, serialized with the node, and sourced from the stack of
+// the connected Power Lora Loader (same origin walk as the ED LoRA Sweep/Plot
+// rows), never from the global LoRA directory.
 //
 // `exclude_count` is authoritative (like the Sweep nodes' `lora_count`): the
 // +/- buttons and the number widget both drive ensureRows(), which adds or
@@ -14,6 +16,11 @@ import { app } from "../../scripts/app.js";
 // redraw or reload.
 const MAX_ROWS = 50;
 const ROW_RE = /^exclude_lora_(\d+)$/;
+const BUTTON_LABELS = [
+    ["ed_norm_add_exclude", "＋ 排除 LoRA"],
+    ["ed_norm_remove_exclude", "－ 排除 LoRA"],
+];
+const BUTTON_LABEL_TEXT = Object.fromEntries(BUTTON_LABELS);
 
 function isNormalizer(nodeOrData) {
     return [nodeOrData?.name, nodeOrData?.comfyClass, nodeOrData?.type, nodeOrData?.title]
@@ -28,6 +35,22 @@ function countValue(value, fallback) {
     const candidate = value && typeof value === "object" ? value.value : value;
     const parsed = Number(candidate);
     return Number.isFinite(parsed) ? parsed : Number(fallback) || 0;
+}
+
+// Hide the backing boolean toggle while keeping it serialized, matching the
+// XY Input: LoRA Sweep ED row layout (one pill-shaped switch inside the bar).
+function hideWidget(item) {
+    if (!item) return;
+    if (!item.__edNormHidden) {
+        item.__edNormOriginalType = item.type;
+        item.__edNormOriginalComputeSize = item.computeSize;
+    }
+    item.__edNormHidden = true;
+    item.type = "tschide";
+    item.computeSize = () => [0, -4];
+    item.hidden = true;
+    item.options = item.options || {};
+    item.options.hidden = true;
 }
 
 // Walk the connected Power Loader rows (optionally through Context Big) exactly
@@ -98,15 +121,23 @@ function removeWidgetSafe(node, item) {
     item.onRemove?.();
 }
 
-function insertBeforeButtons(node, item) {
-    if (!item || !Array.isArray(node.widgets)) return;
-    const at = node.widgets.indexOf(item);
-    if (at >= 0) node.widgets.splice(at, 1);
+function placeRowBeforeButtons(node, row, toggle) {
+    for (const item of [row, toggle]) {
+        const at = node.widgets.indexOf(item);
+        if (at >= 0) node.widgets.splice(at, 1);
+    }
     const buttons = (node.__edNormButtons || []).filter(btn => node.widgets.includes(btn));
     const index = buttons.length
         ? Math.min(...buttons.map(btn => node.widgets.indexOf(btn)))
         : node.widgets.length;
-    node.widgets.splice(index, 0, item);
+    node.widgets.splice(index, 0, row, toggle);
+}
+
+function rowWidgets(node, index) {
+    return {
+        name: widget(node, `exclude_lora_${index}`),
+        toggle: widget(node, `exclude_lora_${index}_toggle`),
+    };
 }
 
 function rowIndexes(node) {
@@ -118,22 +149,132 @@ function rowIndexes(node) {
     return indexes;
 }
 
-function addRow(node, index, value = "None") {
-    const choices = connectedStackNames(node) || ["None"];
-    const row = node.addWidget("combo", `exclude_lora_${index}`, value ?? "None", () => {
-        node.setDirtyCanvas?.(true, true);
-    }, { values: choices, serialize: true });
-    if (row) {
-        row.label = `排除 ${index}`;
-        row.serialize = true;
-        insertBeforeButtons(node, row);
+function fitText(ctx, value, width) {
+    let text = String(value || "None");
+    if (ctx.measureText(text).width <= width) return text;
+    while (text.length > 1 && ctx.measureText(`${text}…`).width > width) text = text.slice(0, -1);
+    return `${text}…`;
+}
+
+function openChoices(event, choices, callback) {
+    new LiteGraph.ContextMenu(choices || ["None"], {
+        event,
+        scale: Math.max(1, app.canvas?.ds?.scale ?? 1),
+        className: "dark",
+        callback: value => {
+            if (typeof value === "string") callback(value);
+        },
+    });
+}
+
+// One bar = enable toggle pill + LoRA name, same interaction and sizing as the
+// XY Input: LoRA Sweep ED row. The backing toggle widget stays hidden and
+// serialized so the row can be switched off without deleting it.
+class ExcludeLoraRowWidget {
+    constructor(combo, toggle, node, index) {
+        this.name = combo.name;
+        this.label = "";
+        this.value = combo.value ?? "None";
+        this.options = combo.options || { values: ["None"] };
+        this.node = node;
+        this.toggleWidget = toggle;
+        this.index = index;
+        this.type = "ed_norm_lora_row";
+        this.serialize = true;
+        this.y = 0;
+        this.last_y = 0;
     }
-    console.debug("[ED-UI] Normalizer exclude row created", { node: node.id, index, lora: row?.value });
+
+    get enabled() { return this.toggleWidget?.value !== false; }
+    computeSize(width) { return [width || 220, LiteGraph.NODE_WIDGET_HEIGHT]; }
+    serializeValue() { return this.value; }
+
+    draw(ctx, node, width, y, height) {
+        const h = height || LiteGraph.NODE_WIDGET_HEIGHT;
+        const left = 15;
+        const liveWidth = Number(node?.size?.[0]);
+        const fallbackWidth = Number(width);
+        const frameWidth = Number.isFinite(liveWidth) && liveWidth > 0
+            ? liveWidth
+            : (Number.isFinite(fallbackWidth) && fallbackWidth > 0 ? fallbackWidth : 220);
+        const boxWidth = Math.max(80, frameWidth - left * 2);
+        const centerY = y + h * 0.5;
+        const toggleWidth = h * 1.45;
+        this.y = y;
+        this.last_y = y;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(left, y, boxWidth, h, [h * 0.5]);
+        ctx.fillStyle = LiteGraph.WIDGET_BGCOLOR;
+        ctx.fill();
+        ctx.strokeStyle = LiteGraph.WIDGET_OUTLINE_COLOR;
+        ctx.stroke();
+        ctx.fillStyle = this.enabled ? "#89B" : "#777";
+        ctx.beginPath();
+        ctx.roundRect(left + 5, y + 5, toggleWidth - 10, h - 10, [h * 0.5]);
+        ctx.fill();
+        ctx.fillStyle = "#DDD";
+        ctx.beginPath();
+        ctx.arc(left + (this.enabled ? toggleWidth - h * 0.5 : h * 0.5), centerY,
+            h * 0.27, 0, Math.PI * 2);
+        ctx.fill();
+        if (!this.enabled) ctx.globalAlpha = app.canvas.editor_alpha * 0.45;
+        ctx.fillStyle = LiteGraph.WIDGET_TEXT_COLOR;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        const valueWidth = boxWidth - toggleWidth - 22;
+        ctx.fillText(fitText(ctx, this.value, valueWidth), left + boxWidth - 9, centerY);
+        ctx.restore();
+    }
+
+    mouse(event, pos, node) {
+        if (event.type !== "pointerdown") return false;
+        const toggleLimit = 15 + LiteGraph.NODE_WIDGET_HEIGHT * 1.45;
+        if (pos[0] <= toggleLimit) {
+            if (this.toggleWidget) this.toggleWidget.value = !this.enabled;
+            console.debug("[ED-UI] Normalizer exclude row toggled", {
+                node: node.id, index: this.index, enabled: this.enabled,
+            });
+        } else {
+            openChoices(event, this.options?.values, value => {
+                this.value = value;
+                console.debug("[ED-UI] Normalizer exclude row selected", {
+                    node: node.id, index: this.index, lora: value,
+                });
+                node.setDirtyCanvas(true, true);
+            });
+        }
+        node.setDirtyCanvas(true, true);
+        return true;
+    }
+}
+
+function addRow(node, index, value = "None", toggleValue = true) {
+    const choices = connectedStackNames(node) || ["None"];
+    const combo = node.addWidget("combo", `exclude_lora_${index}`, value ?? "None", () => {}, {
+        values: choices, serialize: true,
+    });
+    if (!combo) return null;
+    combo.label = "";
+    const toggle = node.addWidget("toggle", `exclude_lora_${index}_toggle`,
+        toggleValue !== false, () => {}, { serialize: true });
+    if (toggle) toggle.serialize = true;
+
+    const row = new ExcludeLoraRowWidget(combo, toggle, node, index);
+    const at = node.widgets.indexOf(combo);
+    if (at >= 0) node.widgets[at] = row;
+    hideWidget(toggle);
+    placeRowBeforeButtons(node, row, toggle);
+    console.debug("[ED-UI] Normalizer exclude row created", {
+        node: node.id, index, lora: row.value, toggle: row.enabled,
+    });
     return row;
 }
 
 function removeRow(node, index) {
-    removeWidgetSafe(node, widget(node, `exclude_lora_${index}`));
+    const parts = rowWidgets(node, index);
+    removeWidgetSafe(node, parts.name);
+    removeWidgetSafe(node, parts.toggle);
 }
 
 function ensureRows(node, requested) {
@@ -170,11 +311,6 @@ function changeCount(node, delta) {
     }
 }
 
-const BUTTON_LABELS = [
-    ["ed_norm_add_exclude", "＋ 排除 LoRA"],
-    ["ed_norm_remove_exclude", "－ 排除 LoRA"],
-];
-
 function addButton(node, name, label, callback) {
     // The second addWidget argument is the widget's internal key (prompt /
     // serialization name); `label` is the visible caption. Assigning
@@ -207,7 +343,9 @@ function restoreSavedRows(node) {
     let count = Number(countWidget?.value);
 
     // Current format: widgets_values = [mode, target_weight, exclude_count,
-    // exclude_lora_1, ...]; named values win when present.
+    // exclude_lora_1, exclude_lora_1_toggle, ...]; named values win if present.
+    // Legacy rows without a toggle ([..., exclude_lora_1, exclude_lora_2]) are
+    // still accepted and default to enabled.
     if (Array.isArray(saved)) {
         if (saved[0] !== undefined && widget(node, "mode")) widget(node, "mode").value = saved[0];
         if (saved[1] !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = saved[1];
@@ -222,18 +360,30 @@ function restoreSavedRows(node) {
     count = Math.max(0, Math.min(MAX_ROWS, count));
     if (countWidget) countWidget.value = count;
     ensureRows(node, count);
+
+    const tail = Array.isArray(saved) ? saved.slice(3) : [];
+    const paired = tail.length >= count * 2;
     for (let index = 1; index <= count; index++) {
-        const row = widget(node, `exclude_lora_${index}`);
-        if (!row) continue;
+        const parts = rowWidgets(node, index);
         let value;
-        if (named && typeof named === "object" && named[`exclude_lora_${index}`] !== undefined) {
-            value = named[`exclude_lora_${index}`];
-        } else if (Array.isArray(saved) && saved[2 + index] !== undefined) {
-            value = saved[2 + index];
+        let toggleValue;
+        if (named && typeof named === "object") {
+            if (named[`exclude_lora_${index}`] !== undefined) value = named[`exclude_lora_${index}`];
+            if (named[`exclude_lora_${index}_toggle`] !== undefined) toggleValue = named[`exclude_lora_${index}_toggle`];
         }
-        if (value !== undefined) row.value = value;
+        if (value === undefined && Array.isArray(saved)) {
+            if (paired) {
+                value = saved[3 + (index - 1) * 2];
+                if (toggleValue === undefined) toggleValue = saved[3 + (index - 1) * 2 + 1];
+            } else if (saved[2 + index] !== undefined) {
+                value = saved[2 + index];
+            }
+        }
+        if (parts.name && value !== undefined) parts.name.value = value;
+        if (parts.toggle && toggleValue !== undefined) parts.toggle.value = toggleValue !== false;
     }
     refreshChoices(node);
+    applyButtonLabels(node);
     node.__edNormRowsRestored = true;
 }
 
@@ -243,8 +393,8 @@ function initialize(node) {
     node.serialize_widgets = true;
 
     node.__edNormButtons = [
-        addButton(node, "ed_norm_add_exclude", "＋ 排除 LoRA", () => changeCount(node, 1)),
-        addButton(node, "ed_norm_remove_exclude", "－ 排除 LoRA", () => changeCount(node, -1)),
+        addButton(node, "ed_norm_add_exclude", BUTTON_LABEL_TEXT.ed_norm_add_exclude, () => changeCount(node, 1)),
+        addButton(node, "ed_norm_remove_exclude", BUTTON_LABEL_TEXT.ed_norm_remove_exclude, () => changeCount(node, -1)),
     ];
 
     const countWidget = widget(node, "exclude_count");
@@ -334,7 +484,7 @@ app.registerExtension({
 });
 
 // Power Loader rows are editable after the graph is connected; refresh only
-// existing combo options (no widgets or page-level menus are created here).
+// existing row options (no widgets or page-level menus are created here).
 setInterval(() => {
     for (const node of app.graph?._nodes || []) {
         if (!isNormalizer(node)) continue;

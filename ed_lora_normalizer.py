@@ -27,9 +27,14 @@ VALID_MODES = ("normalize", "blend")
 _EPS = 1e-9
 
 
-# <1> 只读取 exclude_count 以内的排除行；"None"/空值不进入计划。
+# <1> 只读取 exclude_count 以内的排除行；"None"/空值/关闭开关的行不进入计划。
 def parse_exclude_rows(exclude_count, row_values, max_rows=MAX_EXCLUDE_LORAS):
-    """Return ``(clamped_count, [(row_index, name), ...])`` for active rows."""
+    """Return ``(clamped_count, [(row_index, name), ...])`` for active rows.
+
+    Each row has a Power Loader-style enable toggle ``exclude_lora_{i}_toggle``
+    (default ``True`` so legacy rows without the toggle keep working).  A row
+    whose toggle is off stays in the workflow but does not exclude its LoRA.
+    """
     try:
         count = int(exclude_count or 0)
     except (TypeError, ValueError):
@@ -37,9 +42,13 @@ def parse_exclude_rows(exclude_count, row_values, max_rows=MAX_EXCLUDE_LORAS):
     count = max(0, min(count, int(max_rows)))
     rows = []
     row_values = row_values or {}
+    off_values = (False, 0, "false", "False", "0", "off", "OFF")
     for index in range(1, count + 1):
         name = row_values.get(f"exclude_lora_{index}")
         if name in (None, "", "None"):
+            continue
+        enabled = row_values.get(f"exclude_lora_{index}_toggle", True)
+        if enabled in off_values:
             continue
         rows.append((index, str(name)))
     return count, rows

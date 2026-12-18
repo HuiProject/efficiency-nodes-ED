@@ -26,7 +26,8 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 | `mode` | `normalize`（缩放强度使未排除行总权重 = `target_weight`）或 `blend`（把未排除行按相对权重平均合并成一个 LoRA，再以 `target_weight` 应用） |
 | `target_weight` | 0–10，默认 1.0 |
 | `exclude_count` | 排除行数量（0–50）；前端 `＋ 排除 LoRA` / `－ 排除 LoRA` 按钮与数字控件均可调整 |
-| `exclude_lora_1..N` | 前端动态行（node-owned combo，保存于 `widgets_values`），候选 = 所连 Power Loader 的全部行（含已关闭行），无来自全局 LoRA 目录 |
+| `exclude_lora_1..N` | 前端动态行（node-owned 合并条：左侧开关 + 右侧 LoRA 名，与 `XY Input: LoRA Sweep ED` 同款），候选 = 所连 Power Loader 的全部行（含已关闭行）；保存于 `widgets_values` |
+| `exclude_lora_1..N_toggle` | 每行的隐藏布尔开关（随行序列化）；`false` 时该行保留但不参与排除，等价于取消勾选而不删行；缺省按 `true` 兼容旧存档 |
 
 | 输出 | 说明 |
 |---|---|
@@ -48,6 +49,7 @@ Moss\figz_style-Moss.safetensors: 1.000 -> 0.283
 ```
 
 - 名称比较用 `normalize_name`（`/` 与 `\` 等价、大小写无关）；重复选择只算一次。
+- 每行左侧的药丸开关=该行是否生效（关掉时行保留、LoRA 仍参与归一化，只是不排除）；点击右侧名称弹出候选菜单（同 Sweep 行）。
 - 未知/过期名称只会打印 `unknown exclude rows ignored`，不会中断执行。
 - `blend` 模式下：排除行先按原强度应用，未排除行按 `abs(strength)/sum(abs)`
   加权合并后以 `target_weight` 应用（与 Star 的 blend 张量级合并一致）。

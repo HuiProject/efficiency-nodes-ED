@@ -25,6 +25,24 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertEqual(count, 3)
         self.assertEqual(rows, [(1, "Moss\\a.safetensors")])
 
+    def test_parse_exclude_rows_respects_row_toggle(self):
+        count, rows = parse_exclude_rows(2, {
+            "exclude_lora_1": "Moss\\a.safetensors",
+            "exclude_lora_1_toggle": False,
+            "exclude_lora_2": "Moss\\b.safetensors",
+            "exclude_lora_2_toggle": True,
+        })
+        self.assertEqual(count, 2)
+        self.assertEqual(rows, [(2, "Moss\\b.safetensors")])
+
+    def test_parse_exclude_rows_missing_toggle_defaults_enabled(self):
+        _, rows = parse_exclude_rows(1, {"exclude_lora_1": "Moss\\a.safetensors"})
+        self.assertEqual(rows, [(1, "Moss\\a.safetensors")])
+        _, rows_off = parse_exclude_rows(1, {
+            "exclude_lora_1": "Moss\\a.safetensors", "exclude_lora_1_toggle": 0,
+        })
+        self.assertEqual(rows_off, [])
+
     def test_parse_exclude_rows_clamps_to_max_and_survives_bad_input(self):
         self.assertEqual(parse_exclude_rows(999, {})[0], MAX_EXCLUDE_LORAS)
         self.assertEqual(parse_exclude_rows("x", {})[0], 0)
