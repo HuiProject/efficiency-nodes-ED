@@ -78,12 +78,14 @@ except ImportError:
 try:
     from .ed_lora_normalizer import (
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
+        ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
         parse_exclude_rows, resolve_exclusions, build_normalizer_plan,
         format_normalizer_report,
     )
 except ImportError:
     from ed_lora_normalizer import (
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
+        ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
         parse_exclude_rows, resolve_exclusions, build_normalizer_plan,
         format_normalizer_report,
     )
@@ -3775,6 +3777,11 @@ class LoRAWeightNormalizerED:
                     "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01,
                     "tooltip": "normalize: 归一化后的总权重；blend: 合并 LoRA 的强度。",
                 }),
+                "rounding": (list(NORM_ROUNDING_OPTIONS), {
+                    "default": "关闭",
+                    "tooltip": "对最终应用强度四舍五入：关闭 / 保留1位小数点 / 保留2位小数点；"
+                               "开启后应用总权重会在 target_weight 附近浮动（如 0.128→0.13，0.256→0.26）。",
+                }),
                 "exclude_count": ("INT", {
                     "default": 0, "min": 0, "max": cls.MAX_EXCLUDE_LORAS, "step": 1,
                     "tooltip": "排除行数量（不参与归一化，保持 Power Lora Loader 里的原强度）。",
@@ -3831,7 +3838,7 @@ class LoRAWeightNormalizerED:
         return merged
 
     def apply_normalized(self, lora_pipe, mode="normalize", target_weight=1.0,
-                         exclude_count=0, **kwargs):
+                         rounding="关闭", exclude_count=0, **kwargs):
         original_pipe = lora_pipe
         pipe = _resolve_ed_lora_pipe(lora_pipe)
         if not isinstance(pipe, EDLoraPipe):
@@ -3853,12 +3860,15 @@ class LoRAWeightNormalizerED:
         )
         if unknown:
             print(f"[ED-NORM] unknown exclude rows ignored: {unknown}")
-        plan = build_normalizer_plan(pipe.stack, mode, target_weight, excluded_keys)
+        plan = build_normalizer_plan(
+            pipe.stack, mode, target_weight, excluded_keys, rounding=rounding
+        )
         print(
             f"[ED-CORE] LoRA Weight Normalizer mode={plan['mode']} "
             f"target={plan['target_weight']:.2f} pipe={pipe.fingerprint} "
             f"stack={len(pipe.stack)} included={len(plan['included_names'])} "
             f"excluded={len(plan['excluded_names'])} factor={plan['factor']:.4f} "
+            f"rounding={plan['rounding']} applied_total={plan['applied_total']:.4f} "
             f"exclude_rows={count}"
         )
         report = format_normalizer_report(plan, unknown)
@@ -3884,7 +3894,7 @@ class LoRAWeightNormalizerED:
                 merged = self._blend_loras(plan["blend_rows"])
                 if merged:
                     model_out, _ = comfy.sd.load_lora_for_models(
-                        model_out, None, merged, plan["target_weight"], 0.0
+                        model_out, None, merged, plan["applied_target_weight"], 0.0
                     )
         return (model_out, report)
 

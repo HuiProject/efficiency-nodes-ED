@@ -335,25 +335,40 @@ function applyButtonLabels(node) {
     }
 }
 
+const ROUNDING_OPTIONS = ["关闭", "保留1位小数点", "保留2位小数点"];
+
 function restoreSavedRows(node) {
     if (node.__edNormRowsRestored) return;
     const saved = node.__edNormSavedValues;
     const named = node.__edNormSavedNamed;
     const countWidget = widget(node, "exclude_count");
     let count = Number(countWidget?.value);
+    let prefix = 4;
+    let tail = [];
 
-    // Current format: widgets_values = [mode, target_weight, exclude_count,
-    // exclude_lora_1, exclude_lora_1_toggle, ...]; named values win if present.
-    // Legacy rows without a toggle ([..., exclude_lora_1, exclude_lora_2]) are
-    // still accepted and default to enabled.
+    // Current format: widgets_values = [mode, target_weight, rounding,
+    // exclude_count, exclude_lora_1, exclude_lora_1_toggle, ...]; named values
+    // win if present. Saves from before the `rounding` parameter
+    // ([mode, target_weight, exclude_count, ...]) are still accepted.
     if (Array.isArray(saved)) {
         if (saved[0] !== undefined && widget(node, "mode")) widget(node, "mode").value = saved[0];
         if (saved[1] !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = saved[1];
-        if (Number.isFinite(Number(saved[2]))) count = Number(saved[2]);
+        if (typeof saved[2] === "string" && ROUNDING_OPTIONS.includes(saved[2])) {
+            if (widget(node, "rounding")) widget(node, "rounding").value = saved[2];
+            prefix = 4;
+        } else {
+            // Pre-rounding save: positional restore may have put the old
+            // exclude_count into the rounding widget; reset it to default.
+            if (widget(node, "rounding")) widget(node, "rounding").value = ROUNDING_OPTIONS[0];
+            prefix = 3;
+        }
+        if (Number.isFinite(Number(saved[prefix - 1]))) count = Number(saved[prefix - 1]);
+        tail = saved.slice(prefix);
     }
     if (named && typeof named === "object") {
         if (named.mode !== undefined && widget(node, "mode")) widget(node, "mode").value = named.mode;
         if (named.target_weight !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = named.target_weight;
+        if (named.rounding !== undefined && widget(node, "rounding")) widget(node, "rounding").value = named.rounding;
         if (named.exclude_count !== undefined) count = Number(named.exclude_count);
     }
     if (!Number.isFinite(count)) count = 0;
@@ -361,7 +376,6 @@ function restoreSavedRows(node) {
     if (countWidget) countWidget.value = count;
     ensureRows(node, count);
 
-    const tail = Array.isArray(saved) ? saved.slice(3) : [];
     const paired = tail.length >= count * 2;
     for (let index = 1; index <= count; index++) {
         const parts = rowWidgets(node, index);
@@ -373,10 +387,10 @@ function restoreSavedRows(node) {
         }
         if (value === undefined && Array.isArray(saved)) {
             if (paired) {
-                value = saved[3 + (index - 1) * 2];
-                if (toggleValue === undefined) toggleValue = saved[3 + (index - 1) * 2 + 1];
-            } else if (saved[2 + index] !== undefined) {
-                value = saved[2 + index];
+                value = tail[(index - 1) * 2];
+                if (toggleValue === undefined) toggleValue = tail[(index - 1) * 2 + 1];
+            } else if (tail[index - 1] !== undefined) {
+                value = tail[index - 1];
             }
         }
         if (parts.name && value !== undefined) parts.name.value = value;

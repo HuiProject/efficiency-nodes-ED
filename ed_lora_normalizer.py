@@ -17,6 +17,8 @@ assert on.
 
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
+
 try:
     from .xy_lora_ed import normalize_name
 except ImportError:
@@ -24,7 +26,36 @@ except ImportError:
 
 MAX_EXCLUDE_LORAS = 50
 VALID_MODES = ("normalize", "blend")
+ROUNDING_OPTIONS = ("关闭", "保留1位小数点", "保留2位小数点")
+_ROUNDING_ALIASES = {
+    "关闭": None, "off": None, "none": None, "disabled": None, "0": None, "": None,
+    "保留1位小数点": 1, "保留1位小数": 1, "1位": 1, "1位小数": 1, "1": 1,
+    "round1": 1, "round_1": 1,
+    "保留2位小数点": 2, "保留2位小数": 2, "2位": 2, "2位小数": 2, "2": 2,
+    "round2": 2, "round_2": 2,
+}
 _EPS = 1e-9
+
+
+# <0> 强度四舍五入选项：关闭 / 1 位小数 / 2 位小数（十进制半进位）。
+def resolve_rounding(value):
+    """Return ``(digits_or_None, canonical_label)`` for a rounding choice."""
+    raw = str(value if value is not None else "关闭").strip()
+    if raw not in _ROUNDING_ALIASES:
+        raise ValueError(f"rounding 必须是 {ROUNDING_OPTIONS} 之一，收到 {value!r}")
+    digits = _ROUNDING_ALIASES[raw]
+    label = "关闭" if digits is None else f"保留{digits}位小数点"
+    return digits, label
+
+
+def round_strength(value, digits):
+    """Round a strength to ``digits`` decimals with half-up (四舍五入)."""
+    number = float(value)
+    if digits is None:
+        return number
+    digits = int(digits)
+    quantum = Decimal(1).scaleb(-digits)
+    return float(Decimal(str(number)).quantize(quantum, rounding=ROUND_HALF_UP))
 
 
 # <1> 只读取 exclude_count 以内的排除行；"None"/空值/关闭开关的行不进入计划。
@@ -81,21 +112,28 @@ def resolve_exclusions(row_names, available_loras=None, stack=None):
 
 # <3> 构建可复现的应用计划：normalize 按比例缩放、排除行保持原强度；
 # blend 把非排除行按绝对值权重平均成一个 LoRA 再以 target_weight 应用。
-def build_normalizer_plan(stack, mode="normalize", target_weight=1.0, excluded_keys=()):
+# rounding 对最终应用强度做 1/2 位四舍五入（关闭则不改），应用总权重会
+# 在 target_weight 附近浮动（逐项舍入后的和不再精确等于 target）。
+def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
+                          excluded_keys=(), rounding="关闭"):
     """Build the deterministic apply plan for an enabled pipe stack.
 
     ``stack`` rows are ``(name, model_strength, clip_strength)`` in Power
-    Loader order; ``excluded_keys`` are ``normalize_name`` keys.
+    Loader order; ``excluded_keys`` are ``normalize_name`` keys; ``rounding``
+    is one of ``ROUNDING_OPTIONS`` (关闭 keeps full precision).
 
     Plan keys:
-      mode, target_weight, original_total, factor
-      items          stack order dicts: {name, source, clip, excluded, applied}
-      blend_rows     [(name, blend_weight)] for included rows (blend mode)
+      mode, target_weight, original_total, factor, rounding, rounding_digits
+      items            stack order dicts: {name, source, clip, excluded, applied}
+      blend_rows       [(name, blend_weight)] for included rows (blend mode)
+      applied_target_weight  blend strength after rounding
+      applied_total    sum(abs(applied)) over included rows (after rounding)
       included_names / excluded_names / warnings
     """
     resolved_mode = str(mode or "normalize").strip().lower()
     if resolved_mode not in VALID_MODES:
         raise ValueError(f"mode 必须是 {VALID_MODES} 之一，收到 {mode!r}")
+    rounding_digits, rounding_label = resolve_rounding(rounding)
     try:
         target = float(target_weight if target_weight is not None else 1.0)
     except (TypeError, ValueError):
@@ -122,9 +160,9 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0, excluded_k
         if included_total > _EPS:
             factor = target / included_total
             for row in included:
-                row["applied"] = row["source"] * factor
+                row["applied"] = round_strength(row["source"] * factor, rounding_digits)
     else:
-        # blend：排除行保留原强度，非排除行合并成一个 LoRA 以 target_weight 应用。
+        # blend：排除行保留原强度，非排除行合并成一个 LoRA 以（可选舍入后的）target_weight 应用。
         for row in included:
             row["applied"] = 0.0
 
@@ -132,6 +170,8 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0, excluded_k
     if resolved_mode == "blend" and included:
         denom = included_total if included_total > _EPS else 1.0
         blend_rows = [(row["name"], abs(row["source"]) / denom) for row in included]
+    applied_target_weight = round_strength(target, rounding_digits)
+    applied_total = sum(abs(row["applied"]) for row in included)
 
     warnings = []
     if not items:
@@ -146,6 +186,13 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0, excluded_k
         "target_weight": target,
         "original_total": included_total,
         "factor": factor,
+        "rounding": rounding_label,
+        "rounding_digits": rounding_digits,
+        "applied_target_weight": applied_target_weight,
+        "applied_total": applied_total,
+        "total_count": len(items),
+        "included_count": len(included),
+        "excluded_count": sum(1 for row in items if row["excluded"]),
         "items": items,
         "blend_rows": blend_rows,
         "included_names": [row["name"] for row in included],
@@ -154,19 +201,48 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0, excluded_k
     }
 
 
-# <4> 生成与 Star 节点同风格、并标注排除行的 INFO 文本。
+# <4> 生成与 Star 节点同风格、并标注排除行与强度舍入的 INFO 文本。
 def format_normalizer_report(plan, unknown_excludes=()):
     lines = []
     mode = plan["mode"]
+    digits = plan.get("rounding_digits")
+    rounding_label = plan.get("rounding", "关闭")
+
+    def applied_text(value):
+        if digits is None:
+            return f"{value:.3f}"
+        return f"{value:.{digits}f}"
+
+    # 计数摘要放在 Target ... 行上方：LoRA 总数 / 当前参与归一化数 / 排除数。
+    total_count = plan.get("total_count", len(plan["items"]))
+    included_count = plan.get("included_count", len(plan["included_names"]))
+    excluded_count = plan.get("excluded_count", len(plan["excluded_names"]))
+
     if mode == "normalize":
         lines.append("=== NORMALIZE MODE ===")
+        lines.append(f"Total LoRAs: {total_count}")
+        lines.append(f"Normalizing LoRAs: {included_count}")
+        lines.append(f"Excluded LoRAs: {excluded_count}")
         lines.append(f"Target Total Weight: {plan['target_weight']:.2f}")
         lines.append(f"Original Total (included): {plan['original_total']:.4f}")
         lines.append(f"Normalization Factor: {plan['factor']:.4f}")
+        lines.append(f"Strength Rounding: {rounding_label}")
+        if digits is None:
+            lines.append(f"Applied Total (included): {plan['applied_total']:.4f}")
+        else:
+            delta = plan["applied_total"] - plan["target_weight"]
+            lines.append(
+                f"Applied Total (rounded, target floats nearby): "
+                f"{plan['applied_total']:.4f} (target {plan['target_weight']:.2f}, delta {delta:+.4f})"
+            )
     else:
         lines.append("=== BLEND MODE ===")
+        lines.append(f"Total LoRAs: {total_count}")
+        lines.append(f"Normalizing LoRAs: {included_count}")
+        lines.append(f"Excluded LoRAs: {excluded_count}")
         lines.append(f"Target Weight: {plan['target_weight']:.2f}")
         lines.append(f"Included LoRAs blended together: {len(plan['blend_rows'])}")
+        lines.append(f"Strength Rounding: {rounding_label}")
     if plan["excluded_names"]:
         lines.append("Excluded (kept at original strength):")
         for name in plan["excluded_names"]:
@@ -179,7 +255,9 @@ def format_normalizer_report(plan, unknown_excludes=()):
             if item["excluded"]:
                 lines.append(f"  [excluded] {item['name']}: {item['source']:.3f} (kept)")
             else:
-                lines.append(f"  {item['name']}: {item['source']:.3f} -> {item['applied']:.3f}")
+                lines.append(
+                    f"  {item['name']}: {item['source']:.3f} -> {applied_text(item['applied'])}"
+                )
     else:
         for item in plan["items"]:
             if item["excluded"]:
@@ -187,7 +265,10 @@ def format_normalizer_report(plan, unknown_excludes=()):
         for name, weight in plan["blend_rows"]:
             lines.append(f"  [blend {weight * 100:.1f}%] {name}")
         if plan["blend_rows"]:
-            lines.append(f"  blended result applied at strength: {plan['target_weight']:.3f}")
+            lines.append(
+                f"  blended result applied at strength: "
+                f"{applied_text(plan['applied_target_weight'])}"
+            )
         elif not plan["excluded_names"]:
             lines.append("  (nothing to apply)")
     for warning in plan.get("warnings", []):

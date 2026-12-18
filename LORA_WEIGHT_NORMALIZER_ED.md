@@ -25,6 +25,7 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 | `lora_pipe` | `ED_LORA_PIPE`，来自 `Power Lora Loader 💬ED`（也必须连接它的 `model` 输入） |
 | `mode` | `normalize`（缩放强度使未排除行总权重 = `target_weight`）或 `blend`（把未排除行按相对权重平均合并成一个 LoRA，再以 `target_weight` 应用） |
 | `target_weight` | 0–10，默认 1.0 |
+| `rounding` | 强度四舍五入（在 `target_weight` 下方）：`关闭`（默认，保留全精度）/ `保留1位小数点` / `保留2位小数点`。对归一化后（及 blend 合并体）的最终应用强度按十进制半进位（四舍五入）取整；**应用总权重会在 target_weight 附近浮动**。例（factor 0.64）：`0.200 -> 0.128` 保留2位=`0.13`、保留1位=`0.1`；`0.400 -> 0.256` 保留2位=`0.26`、保留1位=`0.3`。排除行保持原强度不受影响。 |
 | `exclude_count` | 排除行数量（0–50）；前端 `＋ 排除 LoRA` / `－ 排除 LoRA` 按钮与数字控件均可调整 |
 | `exclude_lora_1..N` | 前端动态行（node-owned 合并条：左侧开关 + 右侧 LoRA 名，与 `XY Input: LoRA Sweep ED` 同款），候选 = 所连 Power Loader 的全部行（含已关闭行）；保存于 `widgets_values` |
 | `exclude_lora_1..N_toggle` | 每行的隐藏布尔开关（随行序列化）；`false` 时该行保留但不参与排除，等价于取消勾选而不删行；缺省按 `true` 兼容旧存档 |
@@ -42,10 +43,17 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 LoRA）保持 1.0，其余风格 LoRA 归一到 `target_weight`：
 
 ```text
+=== NORMALIZE MODE ===
+Total LoRAs: 36              # 堆栈里启用的 LoRA 总数
+Normalizing LoRAs: 35        # 当前参与归一化的 LoRA 数
+Excluded LoRAs: 1            # 被排除的 LoRA 数
+Target Total Weight: 8.00
 Original Total (included): 10.6000     # 不含被排除的 1.000
-Normalization Factor: 0.2830           # target 3.0 / 10.6000
+Normalization Factor: 0.7547           # target 8.0 / 10.6000
+Strength Rounding: 关闭
+Applied Total (included): 8.0000
 [excluded] Moss\moss_sft_4step_...: 1.000 (kept)
-Moss\figz_style-Moss.safetensors: 1.000 -> 0.283
+Moss\figz_style-Moss.safetensors: 1.000 -> 0.755
 ```
 
 - 名称比较用 `normalize_name`（`/` 与 `\` 等价、大小写无关）；重复选择只算一次。
