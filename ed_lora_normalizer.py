@@ -27,54 +27,54 @@ except ImportError:
 
 MAX_EXCLUDE_LORAS = 50
 VALID_MODES = ("normalize", "blend")
-ROUNDING_OPTIONS = (
-    "关闭",
-    "保留1位小数点",
-    "保留2位小数点",
-    "保留1位小数点（含排除）",
-    "保留2位小数点（含排除）",
-)
+ROUNDING_OPTIONS = ("关闭", "保留1位小数点", "保留2位小数点")
 DEFAULT_EXCLUDE_STRENGTH = 1.0
 EXCLUDE_STRENGTH_MIN = 0.0
 EXCLUDE_STRENGTH_MAX = 10.0
 _ROUNDING_ALIASES = {
-    "关闭": (None, False), "off": (None, False), "none": (None, False),
-    "disabled": (None, False), "0": (None, False), "": (None, False),
-    "保留1位小数点": (1, False), "保留1位小数": (1, False), "1位": (1, False),
-    "1位小数": (1, False), "1": (1, False), "round1": (1, False), "round_1": (1, False),
-    "保留2位小数点": (2, False), "保留2位小数": (2, False), "2位": (2, False),
-    "2位小数": (2, False), "2": (2, False), "round2": (2, False), "round_2": (2, False),
-    "保留1位小数点（含排除）": (1, True), "保留1位小数点(含排除)": (1, True),
-    "含排除1位": (1, True), "排除1位": (1, True), "小数点1位": (1, True),
-    "round1_excluded": (1, True), "round_excluded_1": (1, True),
-    "保留2位小数点（含排除）": (2, True), "保留2位小数点(含排除)": (2, True),
-    "含排除2位": (2, True), "排除2位": (2, True), "小数点2位": (2, True),
-    "round2_excluded": (2, True), "round_excluded_2": (2, True),
+    "关闭": None, "off": None, "none": None, "disabled": None, "0": None, "": None,
+    "保留1位小数点": 1, "保留1位小数": 1, "1位": 1, "1位小数": 1, "1": 1,
+    "round1": 1, "round_1": 1,
+    "保留2位小数点": 2, "保留2位小数": 2, "2位": 2, "2位小数": 2, "2": 2,
+    "round2": 2, "round_2": 2,
+    # 兼容旧版单一 rounding 的「（含排除）」值：单参数解析时只取位数。
+    "保留1位小数点（含排除）": 1, "保留1位小数点(含排除)": 1,
+    "保留2位小数点（含排除）": 2, "保留2位小数点(含排除)": 2,
+}
+# 旧版单一 rounding 选项 → 拆分后的 (rounding_normalize, rounding_exclude)。
+_LEGACY_ROUNDING_PAIRS = {
+    "关闭": ("关闭", "关闭"),
+    "保留1位小数点": ("保留1位小数点", "关闭"),
+    "保留2位小数点": ("保留2位小数点", "关闭"),
+    "保留1位小数点（含排除）": ("保留1位小数点", "保留1位小数点"),
+    "保留2位小数点（含排除）": ("保留2位小数点", "保留2位小数点"),
 }
 _EPS = 1e-9
 
 
-# <0> 强度四舍五入选项：关闭 / 1 位 / 2 位 / 含排除的 1 位、2 位
-# （含排除档同时把「排除行最终值 = 原强度 × 倍率」也做四舍五入）。
-def resolve_rounding_spec(value):
-    """Return ``(digits_or_None, include_excluded, canonical_label)``."""
+# <0> 强度四舍五入选项（两套参数共用）：关闭 / 1 位小数 / 2 位小数（十进制半进位）。
+def resolve_rounding(value):
+    """Return ``(digits_or_None, canonical_label)`` for a rounding choice."""
     raw = str(value if value is not None else "关闭").strip()
     if raw not in _ROUNDING_ALIASES:
         raise ValueError(f"rounding 必须是 {ROUNDING_OPTIONS} 之一，收到 {value!r}")
-    digits, include_excluded = _ROUNDING_ALIASES[raw]
-    if digits is None:
-        label = "关闭"
-    elif include_excluded:
-        label = f"保留{digits}位小数点（含排除）"
-    else:
-        label = f"保留{digits}位小数点"
-    return digits, include_excluded, label
-
-
-def resolve_rounding(value):
-    """Return ``(digits_or_None, canonical_label)`` for a rounding choice."""
-    digits, _, label = resolve_rounding_spec(value)
+    digits = _ROUNDING_ALIASES[raw]
+    label = "关闭" if digits is None else f"保留{digits}位小数点"
     return digits, label
+
+
+def legacy_rounding_pair(value):
+    """Map a pre-split single rounding value to ``(normalize, exclude)`` labels.
+
+    Used when loading older workflows/prompts that only had ``rounding``:
+    关闭 -> both off, 保留N位 -> normalize only, 保留N位（含排除） -> both N digits.
+    """
+    raw = str(value if value is not None else "关闭").strip()
+    normalized = raw.replace("(", "（").replace(")", "）")
+    if normalized in _LEGACY_ROUNDING_PAIRS:
+        return _LEGACY_ROUNDING_PAIRS[normalized]
+    _, label = resolve_rounding(raw)
+    return label, "关闭"
 
 
 def round_strength(value, digits):
@@ -188,27 +188,29 @@ def resolve_exclusions(row_names, available_loras=None, stack=None):
 
 # <3> 构建可复现的应用计划：normalize 按比例缩放、排除行按「原强度 × 每行倍率」
 # 单独应用；blend 把非排除行按绝对值权重平均成一个 LoRA 再以 target_weight 应用。
-# rounding 对最终应用强度做 1/2 位四舍五入（关闭则不改），应用总权重会
-# 在 target_weight 附近浮动（逐项舍入后的和不再精确等于 target）。
+# rounding_normalize 对归一化行（blend 为合并体总强度）做 1/2 位四舍五入；
+# rounding_exclude 对排除行最终值（原强度 × 倍率）做 1/2 位四舍五入；关闭则不改。
 def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
-                          excluded_keys=(), rounding="关闭",
-                          excluded_multipliers=None):
+                          excluded_keys=(), rounding_normalize="关闭",
+                          rounding_exclude="关闭", excluded_multipliers=None):
     """Build the deterministic apply plan for an enabled pipe stack.
 
     ``stack`` rows are ``(name, model_strength, clip_strength)`` in Power
-    Loader order; ``excluded_keys`` are ``normalize_name`` keys; ``rounding``
-    is one of ``ROUNDING_OPTIONS`` (关闭 keeps full precision; the （含排除）
-    options also round each excluded row's ``source x multiplier`` final value).
+    Loader order; ``excluded_keys`` are ``normalize_name`` keys;
+    ``rounding_normalize`` rounds included rows (and the blend merged strength);
+    ``rounding_exclude`` rounds excluded rows' final ``source x multiplier``;
+    both accept ``ROUNDING_OPTIONS`` (关闭 keeps full precision).
     ``excluded_multipliers`` maps excluded keys to a per-row multiplier
     (default 1.0) multiplied with the stack model strength, e.g. 0.8 x 0.5=0.4.
 
     Plan keys:
-      mode, target_weight, original_total, factor, rounding, rounding_digits
-      rounding_include_excluded  True when the （含排除） rounding option is used
+      mode, target_weight, original_total, factor
+      rounding_normalize / rounding_normalize_digits
+      rounding_exclude / rounding_exclude_digits
       items            stack order dicts:
                        {name, key, source, clip, excluded, multiplier, applied}
       blend_rows       [(name, blend_weight)] for included rows (blend mode)
-      applied_target_weight  blend strength after rounding
+      applied_target_weight  blend strength after normalize-side rounding
       applied_total    sum(abs(applied)) over included rows (after rounding)
       excluded_final_total   sum(abs(applied)) over excluded rows
       included_names / excluded_names / warnings
@@ -216,7 +218,8 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     resolved_mode = str(mode or "normalize").strip().lower()
     if resolved_mode not in VALID_MODES:
         raise ValueError(f"mode 必须是 {VALID_MODES} 之一，收到 {mode!r}")
-    rounding_digits, rounding_include_excluded, rounding_label = resolve_rounding_spec(rounding)
+    normalize_digits, normalize_label = resolve_rounding(rounding_normalize)
+    exclude_digits, exclude_label = resolve_rounding(rounding_exclude)
     try:
         target = float(target_weight if target_weight is not None else 1.0)
     except (TypeError, ValueError):
@@ -237,8 +240,8 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         source = float(model_strength)
         if is_excluded:
             raw = source * multiplier
-            if rounding_include_excluded and rounding_digits is not None:
-                applied = round_strength(raw, rounding_digits)
+            if exclude_digits is not None:
+                applied = round_strength(raw, exclude_digits)
             else:
                 applied = round(raw, 10)
         else:
@@ -261,7 +264,7 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         if included_total > _EPS:
             factor = target / included_total
             for row in included:
-                row["applied"] = round_strength(row["source"] * factor, rounding_digits)
+                row["applied"] = round_strength(row["source"] * factor, normalize_digits)
     else:
         # blend：排除行按原强度×倍率保留，非排除行合并成一个 LoRA 以（可选舍入后的）target_weight 应用。
         for row in included:
@@ -271,7 +274,7 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     if resolved_mode == "blend" and included:
         denom = included_total if included_total > _EPS else 1.0
         blend_rows = [(row["name"], abs(row["source"]) / denom) for row in included]
-    applied_target_weight = round_strength(target, rounding_digits)
+    applied_target_weight = round_strength(target, normalize_digits)
     applied_total = sum(abs(row["applied"]) for row in included)
     excluded_final_total = sum(abs(row["applied"]) for row in excluded_items)
 
@@ -291,9 +294,10 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         "target_weight": target,
         "original_total": included_total,
         "factor": factor,
-        "rounding": rounding_label,
-        "rounding_digits": rounding_digits,
-        "rounding_include_excluded": rounding_include_excluded,
+        "rounding_normalize": normalize_label,
+        "rounding_normalize_digits": normalize_digits,
+        "rounding_exclude": exclude_label,
+        "rounding_exclude_digits": exclude_digits,
         "applied_target_weight": applied_target_weight,
         "applied_total": applied_total,
         "excluded_final_total": excluded_final_total,
@@ -312,21 +316,19 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
 def format_normalizer_report(plan, unknown_excludes=()):
     lines = []
     mode = plan["mode"]
-    digits = plan.get("rounding_digits")
-    rounding_label = plan.get("rounding", "关闭")
+    normalize_digits = plan.get("rounding_normalize_digits")
+    exclude_digits = plan.get("rounding_exclude_digits")
+    normalize_label = plan.get("rounding_normalize", "关闭")
+    exclude_label = plan.get("rounding_exclude", "关闭")
 
-    def applied_text(value):
-        if digits is None:
+    def applied_text(value, digits_value=normalize_digits):
+        if digits_value is None:
             return f"{value:.3f}"
-        return f"{value:.{digits}f}"
-
-    include_excluded = bool(plan.get("rounding_include_excluded"))
+        return f"{value:.{digits_value}f}"
 
     def excluded_text(value):
-        # （含排除）舍入档对排除行的最终值也按 1/2 位小数显示与四舍五入。
-        if include_excluded and digits is not None:
-            return applied_text(value)
-        return f"{value:.3f}"
+        # 排除行按 rounding_exclude 档位显示（关闭=3 位小数，开启=1/2 位）。
+        return applied_text(value, exclude_digits)
 
     # 计数摘要放在 Target ... 行上方：LoRA 总数 / 当前参与归一化数 / 排除数。
     total_count = plan.get("total_count", len(plan["items"]))
@@ -341,8 +343,9 @@ def format_normalizer_report(plan, unknown_excludes=()):
         lines.append(f"Target Total Weight: {plan['target_weight']:.2f}")
         lines.append(f"Original Total (included): {plan['original_total']:.4f}")
         lines.append(f"Normalization Factor: {plan['factor']:.4f}")
-        lines.append(f"Strength Rounding: {rounding_label}")
-        if digits is None:
+        lines.append(f"Strength Rounding (Normalizing LoRAs): {normalize_label}")
+        lines.append(f"Strength Rounding (Excluded LoRAs): {exclude_label}")
+        if normalize_digits is None:
             lines.append(f"Applied Total (included): {plan['applied_total']:.4f}")
         else:
             delta = plan["applied_total"] - plan["target_weight"]
@@ -357,7 +360,8 @@ def format_normalizer_report(plan, unknown_excludes=()):
         lines.append(f"Excluded LoRAs: {excluded_count}")
         lines.append(f"Target Weight: {plan['target_weight']:.2f}")
         lines.append(f"Included LoRAs blended together: {len(plan['blend_rows'])}")
-        lines.append(f"Strength Rounding: {rounding_label}")
+        lines.append(f"Strength Rounding (Normalizing LoRAs): {normalize_label}")
+        lines.append(f"Strength Rounding (Excluded LoRAs): {exclude_label}")
     if plan["excluded_count"]:
         lines.append(
             "Excluded (applied separately, final = Power Loader strength x multiplier):"

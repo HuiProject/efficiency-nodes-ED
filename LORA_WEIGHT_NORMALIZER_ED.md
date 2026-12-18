@@ -25,7 +25,8 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 | `lora_pipe` | `ED_LORA_PIPE`，来自 `Power Lora Loader 💬ED`（也必须连接它的 `model` 输入） |
 | `mode` | `normalize`（缩放强度使未排除行总权重 = `target_weight`）或 `blend`（把未排除行按相对权重平均合并成一个 LoRA，再以 `target_weight` 应用） |
 | `target_weight` | 0–10，默认 1.0 |
-| `rounding` | 强度四舍五入（在 `target_weight` 下方）：`关闭`（默认，保留全精度）/ `保留1位小数点` / `保留2位小数点` / `保留1位小数点（含排除）` / `保留2位小数点（含排除）`。对归一化后（及 blend 合并体）的最终应用强度按十进制半进位（四舍五入）取整；**应用总权重会在 target_weight 附近浮动**。例（factor 0.64）：`0.200 -> 0.128` 保留2位=`0.13`、保留1位=`0.1`；`0.400 -> 0.256` 保留2位=`0.26`、保留1位=`0.3`。前两档不改排除行；带 **（含排除）** 的两档同时把排除行最终值（原强度 × 倍率）舍入到 1/2 位小数（如 `0.800 × 0.33 = 0.264` → 2 位 `0.26`、1 位 `0.3`）。 |
+| `rounding_normalize` | Normalize 的 LoRA 强度四舍五入（在 `target_weight` 下方）：`关闭`（默认，全精度）/ `保留1位小数点` / `保留2位小数点`。作用于未排除行归一化后的应用强度（blend 模式作用于合并体的 `target_weight`），十进制半进位；开启后应用总权重会在 `target_weight` 附近浮动。例（factor 0.64）：`0.200 -> 0.128` 保留2位=`0.13`、保留1位=`0.1`；`0.400 -> 0.256` 保留2位=`0.26`、保留1位=`0.3`。不影响排除行。 |
+| `rounding_exclude` | 排除的 LoRA 最终值四舍五入（位于 `rounding_normalize` 下方）：`关闭`（默认，全精度）/ `保留1位小数点` / `保留2位小数点`。作用于排除行最终强度 = Power Loader 原强度 × 该行倍率（如 `0.800×0.33=0.264` → 保留2位=`0.26`、保留1位=`0.3`）。与 `rounding_normalize` 相互独立，可任意组合。 |
 | `exclude_count` | 排除行数量（0–50）；前端 `＋ 排除 LoRA` / `－ 排除 LoRA` 按钮与数字控件均可调整 |
 | `exclude_lora_1..N` | 前端动态行（node-owned 合并条：左侧开关 + 中间 LoRA 名 + 右侧 `◀ 1.00 ▶` 强度倍率，候选 = 所连 Power Loader 的全部行含已关闭行）；保存于 `widgets_values` |
 | `exclude_lora_1..N_toggle` | 每行的隐藏布尔开关（随行序列化）；`false` 时该行保留但不参与排除，等价于取消勾选而不删行；缺省按 `true` 兼容旧存档 |
@@ -51,7 +52,8 @@ Excluded LoRAs: 1            # 被排除的 LoRA 数
 Target Total Weight: 8.00
 Original Total (included): 10.6000     # 不含被排除的 1.000
 Normalization Factor: 0.7547           # target 8.0 / 10.6000
-Strength Rounding: 关闭
+Strength Rounding (Normalizing LoRAs): 关闭
+Strength Rounding (Excluded LoRAs): 关闭
 Applied Total (included): 8.0000
 Excluded (applied separately, final = Power Loader strength x multiplier):
   Moss\moss_sft_4step_...: 1.000 x 0.50 -> 0.500
@@ -63,7 +65,8 @@ Applied LoRAs:
 
 - 名称比较用 `normalize_name`（`/` 与 `\` 等价、大小写无关）；重复选择只算一次（取首个有效行的倍率）。
 - 每行左侧的药丸开关=该行是否生效（关掉时行保留、LoRA 仍参与归一化，只是不排除）；点击 LoRA 名弹出候选菜单（同 Sweep 行）；右侧 `◀ 1.00 ▶` 为强度倍率（点箭头 ±0.05，点数值弹出输入框，0–10，默认 1.0），与 Power Loader 原强度相乘：0.8 × 0.5 → 最终 0.4。
-- `rounding` 选 `保留1位小数点（含排除）` / `保留2位小数点（含排除）` 时，排除行的 `原强度 × 倍率` 最终值也会四舍五入；INFO 中该行显示舍入后的最终强度（如 `0.800 x 0.33 -> 0.26`），`Excluded Final Total` 同步变化。
+- `rounding_normalize` 与 `rounding_exclude` 两套参数各 3 档、互相独立：归一化行舍入 2 位而排除行不舍入（`0.264`），或排除行舍入 2 位（`0.26`）而归一化行保持全精度，均可自由组合。INFO 的 `Strength Rounding (Normalizing LoRAs)` / `Strength Rounding (Excluded LoRAs)` 两行分别显示当前档位，排除行显示舍入后的最终强度，`Excluded Final Total` 随之变化。
+- 兼容旧版单一 `rounding`：加载旧工作流时自动映射为两参数 —— 旧「保留N位小数点」→ 只设 `rounding_normalize`；旧「保留N位小数点（含排除）」→ 两者都设 N 位；「关闭」→ 两者关闭。
 - 未知/过期名称只会打印 `unknown exclude rows ignored`，不会中断执行。
 - `blend` 模式下：排除行先按「原强度 × 倍率」应用，未排除行按 `abs(strength)/sum(abs)`
   加权合并后以 `target_weight` 应用（与 Star 的 blend 张量级合并一致）。

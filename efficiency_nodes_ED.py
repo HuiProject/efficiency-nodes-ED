@@ -80,14 +80,14 @@ try:
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
         parse_exclude_rows, resolve_exclusions, resolve_exclude_plan,
-        build_normalizer_plan, format_normalizer_report,
+        build_normalizer_plan, format_normalizer_report, legacy_rounding_pair,
     )
 except ImportError:
     from ed_lora_normalizer import (
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
         parse_exclude_rows, resolve_exclusions, resolve_exclude_plan,
-        build_normalizer_plan, format_normalizer_report,
+        build_normalizer_plan, format_normalizer_report, legacy_rounding_pair,
     )
 
 sys.path.remove(comfy_dir)
@@ -3777,12 +3777,17 @@ class LoRAWeightNormalizerED:
                     "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01,
                     "tooltip": "normalize: 归一化后的总权重；blend: 合并 LoRA 的强度。",
                 }),
-                "rounding": (list(NORM_ROUNDING_OPTIONS), {
+                "rounding_normalize": (list(NORM_ROUNDING_OPTIONS), {
                     "default": "关闭",
-                    "tooltip": "对最终应用强度四舍五入：关闭 / 保留1位小数点 / 保留2位小数点；"
-                               "另有「（含排除）」两档（保留1位/2位小数点（含排除））会把排除行"
-                               "最终值（原强度×倍率）也四舍五入。开启后应用总权重会在 target_weight "
-                               "附近浮动（如 0.128→0.13，0.256→0.26）。",
+                    "tooltip": "Normalize 的 LoRA 强度四舍五入（未排除行；blend 模式为合并后的总强度）："
+                               "关闭 / 保留1位小数点 / 保留2位小数点；开启后应用总权重会在 "
+                               "target_weight 附近浮动（如 0.128→0.13，0.256→0.26）。",
+                }),
+                "rounding_exclude": (list(NORM_ROUNDING_OPTIONS), {
+                    "default": "关闭",
+                    "tooltip": "排除的 LoRA 最终值四舍五入（Power Loader 原强度 × 该行倍率）："
+                               "关闭 / 保留1位小数点 / 保留2位小数点（如 0.800×0.33=0.264 "
+                               "→ 保留2位=0.26、保留1位=0.3）。",
                 }),
                 "exclude_count": ("INT", {
                     "default": 0, "min": 0, "max": cls.MAX_EXCLUDE_LORAS, "step": 1,
@@ -3843,7 +3848,12 @@ class LoRAWeightNormalizerED:
         return merged
 
     def apply_normalized(self, lora_pipe, mode="normalize", target_weight=1.0,
-                         rounding="关闭", exclude_count=0, **kwargs):
+                         rounding_normalize="关闭", rounding_exclude="关闭",
+                         exclude_count=0, **kwargs):
+        # 兼容旧版单参数 rounding：按旧五档映射到两个新参数（仅当调用方仍传旧键时）。
+        legacy_rounding = kwargs.pop("rounding", None)
+        if legacy_rounding is not None:
+            rounding_normalize, rounding_exclude = legacy_rounding_pair(legacy_rounding)
         original_pipe = lora_pipe
         pipe = _resolve_ed_lora_pipe(lora_pipe)
         if not isinstance(pipe, EDLoraPipe):
@@ -3866,7 +3876,9 @@ class LoRAWeightNormalizerED:
         if unknown:
             print(f"[ED-NORM] unknown exclude rows ignored: {unknown}")
         plan = build_normalizer_plan(
-            pipe.stack, mode, target_weight, excluded_keys, rounding=rounding,
+            pipe.stack, mode, target_weight, excluded_keys,
+            rounding_normalize=rounding_normalize,
+            rounding_exclude=rounding_exclude,
             excluded_multipliers=multipliers,
         )
         print(
@@ -3874,7 +3886,9 @@ class LoRAWeightNormalizerED:
             f"target={plan['target_weight']:.2f} pipe={pipe.fingerprint} "
             f"stack={len(pipe.stack)} included={len(plan['included_names'])} "
             f"excluded={len(plan['excluded_names'])} factor={plan['factor']:.4f} "
-            f"rounding={plan['rounding']} applied_total={plan['applied_total']:.4f} "
+            f"rounding_norm={plan['rounding_normalize']} "
+            f"rounding_excl={plan['rounding_exclude']} "
+            f"applied_total={plan['applied_total']:.4f} "
             f"excluded_final={plan['excluded_final_total']:.4f} "
             f"exclude_rows={count}"
         )

@@ -2,9 +2,9 @@ import { app } from "../../scripts/app.js";
 
 // ED-owned LoRA Weight Normalizer UI.
 //
-// The backend node only declares `mode`, `target_weight`, `rounding` and
-// `exclude_count`.  Every exclude row below is a group of real node-owned
-// LiteGraph widgets:
+// The backend node declares `mode`, `target_weight`, `rounding_normalize`,
+// `rounding_exclude` and `exclude_count`.  Every exclude row below is a group
+// of real node-owned LiteGraph widgets:
 //   exclude_lora_N          combined toggle + name + strength bar (ed_norm_lora_row)
 //   exclude_lora_N_toggle   hidden boolean toggle (serialized, like Sweep)
 //   exclude_lora_N_strength hidden number multiplier (default 1.0, serialized;
@@ -431,10 +431,27 @@ function applyButtonLabels(node) {
     }
 }
 
-const ROUNDING_OPTIONS = [
-    "关闭", "保留1位小数点", "保留2位小数点",
-    "保留1位小数点（含排除）", "保留2位小数点（含排除）",
-];
+const ROUNDING_OPTIONS = ["关闭", "保留1位小数点", "保留2位小数点"];
+// Old single-rounding five options -> [rounding_normalize, rounding_exclude].
+const LEGACY_ROUNDING_SPLIT = {
+    "关闭": ["关闭", "关闭"],
+    "保留1位小数点": ["保留1位小数点", "关闭"],
+    "保留2位小数点": ["保留2位小数点", "关闭"],
+    "保留1位小数点（含排除）": ["保留1位小数点", "保留1位小数点"],
+    "保留2位小数点（含排除）": ["保留2位小数点", "保留2位小数点"],
+};
+
+function splitLegacyRounding(value) {
+    if (typeof value !== "string") return null;
+    const key = value.trim().replace(/\(/g, "（").replace(/\)/g, "）");
+    return LEGACY_ROUNDING_SPLIT[key] || null;
+}
+
+function setRoundingWidget(node, name, value, fallback = "关闭") {
+    const target = widget(node, name);
+    if (!target) return;
+    target.value = ROUNDING_OPTIONS.includes(value) ? value : fallback;
+}
 
 function restoreSavedRows(node) {
     if (node.__edNormRowsRestored) return;
@@ -442,35 +459,61 @@ function restoreSavedRows(node) {
     const named = node.__edNormSavedNamed;
     const countWidget = widget(node, "exclude_count");
     let count = Number(countWidget?.value);
-    let prefix = 4;
+    let prefix = 5;
     let tail = [];
+    let layout = "split";
+    let roundingNormalize;
+    let roundingExclude;
 
-    // Current format: widgets_values = [mode, target_weight, rounding,
-    // exclude_count, exclude_lora_1, exclude_lora_1_toggle,
-    // exclude_lora_1_strength, ...]; named values win if present. Saves from
-    // before the per-row strength multiplier (name+toggle pairs) and before
-    // `rounding` ([mode, target_weight, exclude_count, ...]) are still accepted.
+    // Current format: widgets_values = [mode, target_weight,
+    // rounding_normalize, rounding_exclude, exclude_count,
+    // exclude_lora_1, exclude_lora_1_toggle, exclude_lora_1_strength, ...].
+    // Older saves are migrated: single `rounding`
+    // ([mode, target_weight, rounding, exclude_count, ...], including the old
+    // （含排除） options) and pre-rounding saves
+    // ([mode, target_weight, exclude_count, ...]); row tails may still be
+    // (name, toggle) pairs or bare names.
     if (Array.isArray(saved)) {
         if (saved[0] !== undefined && widget(node, "mode")) widget(node, "mode").value = saved[0];
         if (saved[1] !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = saved[1];
-        if (typeof saved[2] === "string" && ROUNDING_OPTIONS.includes(saved[2])) {
-            if (widget(node, "rounding")) widget(node, "rounding").value = saved[2];
+        if (typeof saved[3] === "string" && ROUNDING_OPTIONS.includes(saved[3])) {
+            layout = "split";
+            prefix = 5;
+        } else if (typeof saved[2] === "string" &&
+                   (ROUNDING_OPTIONS.includes(saved[2]) || splitLegacyRounding(saved[2]))) {
+            layout = "single";
             prefix = 4;
         } else {
-            // Pre-rounding save: positional restore may have put the old
-            // exclude_count into the rounding widget; reset it to default.
-            if (widget(node, "rounding")) widget(node, "rounding").value = ROUNDING_OPTIONS[0];
+            layout = "legacy";
             prefix = 3;
         }
         if (Number.isFinite(Number(saved[prefix - 1]))) count = Number(saved[prefix - 1]);
         tail = saved.slice(prefix);
+        if (layout === "split") {
+            roundingNormalize = saved[2];
+            roundingExclude = saved[3];
+        } else if (layout === "single") {
+            const pair = splitLegacyRounding(saved[2]) || [saved[2], "关闭"];
+            [roundingNormalize, roundingExclude] = pair;
+        } else {
+            roundingNormalize = "关闭";
+            roundingExclude = "关闭";
+        }
     }
     if (named && typeof named === "object") {
         if (named.mode !== undefined && widget(node, "mode")) widget(node, "mode").value = named.mode;
         if (named.target_weight !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = named.target_weight;
-        if (named.rounding !== undefined && widget(node, "rounding")) widget(node, "rounding").value = named.rounding;
+        if (named.rounding_normalize !== undefined) roundingNormalize = named.rounding_normalize;
+        if (named.rounding_exclude !== undefined) roundingExclude = named.rounding_exclude;
+        if (named.rounding !== undefined &&
+            named.rounding_normalize === undefined && named.rounding_exclude === undefined) {
+            const pair = splitLegacyRounding(named.rounding) || [named.rounding, "关闭"];
+            [roundingNormalize, roundingExclude] = pair;
+        }
         if (named.exclude_count !== undefined) count = Number(named.exclude_count);
     }
+    setRoundingWidget(node, "rounding_normalize", roundingNormalize);
+    setRoundingWidget(node, "rounding_exclude", roundingExclude);
     if (!Number.isFinite(count)) count = 0;
     count = Math.max(0, Math.min(MAX_ROWS, count));
     if (countWidget) countWidget.value = count;
