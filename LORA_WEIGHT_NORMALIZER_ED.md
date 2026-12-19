@@ -1,4 +1,4 @@
-# LoRA Weight Normalizer ED（LORA_PIPE）
+# LoRA Weight Normalizer ED（MODEL / INFO / LORA_PIPE）
 
 `LoRA Weight Normalizer 💬ED` 复刻 StarNodes 的 `⭐ Star Dynamic LoRA Weight`
 （normalize / blend），但**不需要在节点里手动填写 LoRA 与强度**：它直接读取
@@ -10,6 +10,8 @@
 ```text
 UNETLoader ──> Power Lora Loader ED.model
 Power Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer ED.lora_pipe
+LoRA Weight Normalizer ED.LORA_PIPE ──> LoRA Random Selector ED.lora_pipe（推荐线性链：先归一化，再随机覆盖）
+                                       └─ 或 Context Big ED.lora_pipe / XY Input: LoRA Sweep ED（读取最终有效栈）
 LoRA Weight Normalizer ED.MODEL ──> Context Big ED.model（或 If/Else 开关的 on_true）
 ```
 
@@ -37,6 +39,7 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 |---|---|
 | `MODEL` | 归一化/合并后的模型 |
 | `INFO` | 与 Star 节点同风格的应用明细文本（含缩放系数、排除行、逐行前后强度） |
+| `LORA_PIPE` | `ED_LORA_PIPE`，携带最终有效强度与排除行锁定信息（`ed_locks`：`excluded_keys` / `excluded_names` / `excluded_strengths` / `source_node` / `mode`）。`normalize` 模式：全部行按原顺序输出 `(name, applied, clip)`（参与行=归一化 / 最低值映射 / 舍入后的强度；排除行=`原强度 × 倍率` 舍入后的强度）；`blend` 模式：参与行已合并进 `MODEL`，管道只携带固定的排除行（`applied` 强度）。下游 `LoRA Random Selector ED` 用锁定信息保证排除行不参与随机并固定保留；下游其它消费方（Context Big / XY Sweep / Save Image）可直接读取最终栈强度。 |
 
 ## 排除（exclude）语义
 
@@ -109,7 +112,7 @@ Applied LoRAs:
 
 ## 与 XY LoRA Sweep / XY Plot 的关系
 
-- **正常出图（XY 节点未启用/已禁用）**：`Power Loader → Normalizer → If/Else → Context Big.model → KSampler`，归一化后的模型（含 `target_weight` / `min_strength_map` / rounding / 排除行倍率）生效。
+- **正常出图（XY 节点未启用/已禁用）**：`Power Loader → Normalizer → If/Else → Context Big.model → KSampler`，归一化后的模型（含 `target_weight` / `min_strength_map` / rounding / 排除行倍率）生效。若还要随机覆盖强度，线性接 `Normalizer.LORA_PIPE → LoRA Random Selector.lora_pipe`，把 `Selector.MODEL` 接到 `Context Big.model`（见 `LORA_RANDOM_SELECTOR_ED.md`）。
 - `XY Input: LoRA Sweep 💬ED` 与 `XY Input: LoRA Plot` 的 `batch_count` 前新增布尔开关 **`apply_normalizer`**（默认 `false`，为 `true` 时该布尔 bar 高亮为黄色）：
   - **`false`（默认）**：保持原 XY 行为 —— `sample_lora_sweep_v2` / `sample_lora_xy_grid_v2` 从 Sweep/Plot 的 `lora_pipe` 取 `base_model` 与原始 `stack`，扫描目标用扫描强度（first→last），其他 LoRA 用 Power Loader 原强度；Normalizer 节点不参与。
   - **`true`**：每个 XY 单元格先得到被扫描强度覆盖后的完整栈，再按工作流中 `LoRA Weight Normalizer ED` 的设置（`mode` / `min_strength_map` / `target_weight` / `rounding_normalize` / `rounding_exclude` / `exclude_count` 及排除行开关+倍率）生成计划并应用：

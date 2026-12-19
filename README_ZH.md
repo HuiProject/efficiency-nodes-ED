@@ -45,7 +45,7 @@
   |---|---|---|
   | 单 X 轴扫描 | [`ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json) | `XY Input: LoRA Sweep 💬ED`，`batch_count=4`、`axis=X Model`、`apply_normalizer=true`；仅连接 `XY Plot.X`（`Y` 留空）。被排除的 `figz_style`（行倍率 `0.50`）扫描 `0.2→0.8` → 各单元最终值 **0.10 / 0.20 / 0.30 / 0.40**。`min_strength_map=0.05` 将纳入的 `0.40→0.10`、`0.20→0.05`；`4step` 保持 `1.00`。 |
   | XY n×n 网格 | [`ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json) | 两个 Sweep 节点（`X Model` 与 `Y Model`，各 `batch_count=3`、`apply_normalizer=true`）接入 `XY Plot.X/Y` → **3×3** 网格。`target_weight=2.00` 按单元重新缩放纳入的 LoRA 行；被排除的 `4step=1.00` 与 `figz_style = 0.80 × 0.50 = 0.40` 不计入总和。`rounding_normalize` 与 `rounding_exclude` 均为保留 2 位小数。 |
-  | 随机选择 + Normalizer 基线 | [`ED_LoRA_Random_Selector_Demo.json`](workflows/ED_LoRA_Random_Selector_Demo.json) | `Power Lora Loader ED.LORA_PIPE` 同时接到 `LoRA Random Selector` 与 `LoRA Weight Normalizer`（同一管道 = 已连接，提供基线/排除表）；`Selector.MODEL → Context Big.model`。Selector 从 5 个 Normalize LoRA 中随机抽 2 个并覆盖其强度（`use_normalizer_excludes=true`、`lora_count=2`、`Model1=0.2~0.8`、`Model2=0.3~0.7`、2 位小数、`random_seed=0`），**其余行全部保留**并采用 Normalizer 有效强度（`target_weight=3.0`：`0.8→1.2`、`0.4→0.6`、`0.2→0.3`；被排除的 `4step=1.00`）。关闭过滤时所有启用行都可随机，未抽中行仍保持 Normalizer（或 Power Loader）基线强度。不能接在 Normalizer.MODEL 之后（Normalizer 无 `LORA_PIPE` 输出）。 |
+  | 线性 Normalizer → Random Selector | [`ED_LoRA_Random_Selector_Demo.json`](workflows/ED_LoRA_Random_Selector_Demo.json) | `Power Lora Loader ED.LORA_PIPE → LoRA Weight Normalizer → LoRA Random Selector → Context Big → KSampler`：Normalizer 输出 `LORA_PIPE`（归一化强度 + 锁定元数据）；Selector 读取该管道，从 5 个 Normalize LoRA 中随机抽 2 个（`use_normalizer_excludes=true`、`lora_count=2`、`Model1=0.2~0.8`、`Model2=0.3~0.7`、2 位小数、`random_seed=0`），被锁定的 `4step` 固定 `1.0`，其余 3 行保留归一化基线（`1.2 / 0.6 / 0.3`）。输出 `SEED` (INT) 与 `SELECTED` (STRING)。 |
 
   **加载方法：** 将 JSON 文件拖到 ComfyUI 画布上，或复制到 `ComfyUI/user/default/workflows/`，按 `Ctrl+F5` 刷新后从工作流列表打开，然后执行队列。每次运行都会保存各个单独单元以及带标签的 `XY_PLOT_IMAGE` 网格图（`XY Plot` → `ksampler_output_image = Plot+Image`）。
 
@@ -756,9 +756,9 @@
     <summary><b>LoRA Weight Normalizer 💬ED</b></summary>
   <ul>
     <p></p>
-    - 自动读取 <code>Power Lora Loader ED.LORA_PIPE</code> 中已启用的 LoRA 栈，输出重新映射后的 <code>MODEL</code> 以及详细的 <code>INFO</code> 文本报告。它复刻 Star LoRA Weight Normalizer 的 <code>normalize</code> / <code>blend</code> 行为，而无需重复填写 LoRA 行。<p></p>
+    - 自动读取 <code>Power Lora Loader ED.LORA_PIPE</code> 中已启用的 LoRA 栈，输出重新映射后的 <code>MODEL</code>、详细的 <code>INFO</code> 文本报告，以及携带最终有效强度与排除行锁定信息的 <code>LORA_PIPE</code>（可线性接到 <code>LoRA Random Selector 💬ED</code> 或 <code>Context Big.lora_pipe</code>）。它复刻 Star LoRA Weight Normalizer 的 <code>normalize</code> / <code>blend</code> 行为，而无需重复填写 LoRA 行。<p></p>
     - 参数：<code>mode</code>（<code>normalize</code> / <code>blend</code>）、<code>min_strength_map</code>（0 = 关闭；&gt;0 时将最小的纳入强度按比例映射为该值，且优先级高于 <code>target_weight</code>；参数栏变黄）、<code>target_weight</code>、<code>rounding_normalize</code> 与 <code>rounding_exclude</code>（关闭 / 1 位小数 / 2 位小数，相互独立），以及 <code>exclude_count</code> 与动态排除行（<code>exclude_lora_N</code> 开关栏 + <code>exclude_lora_N_strength</code> 倍率，默认 <code>1.00</code>）。<p></p>
-    - 排除行不计入归一化求和，按 <code>Power Loader 强度 × 行倍率</code> 应用（例如 <code>0.80 × 0.50 = 0.40</code>）。在 XY Sweep/Plot 中，启用 <code>apply_normalizer</code> 开关后会对每个单元套用这些规则。<p></p>
+    - 排除行不计入归一化求和，按 <code>Power Loader 强度 × 行倍率</code> 应用（例如 <code>0.80 × 0.50 = 0.40</code>）。<code>LORA_PIPE</code> 在 normalize 模式携带全部行的最终强度（参与行=归一化/映射/舍入后；排除行=倍率后），blend 模式携带固定的排除行；并附 <code>ed_locks</code> 让下游 Selector 不随机排除行且不重复乘倍率。在 XY Sweep/Plot 中，启用 <code>apply_normalizer</code> 开关后会对每个单元套用这些规则。<p></p>
     - 详见 <a href="LORA_WEIGHT_NORMALIZER_ED.md">LORA_WEIGHT_NORMALIZER_ED.md</a> 以及内置的 <a href="workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json">单 X 轴</a> / <a href="workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json">n×n 网格</a> 演示 JSON。<p></p>
   </ul>
   </details>
@@ -766,9 +766,9 @@
     <summary><b>LoRA Random Selector 💬ED</b></summary>
   <ul>
     <p></p>
-    - 从 <code>Power Lora Loader ED.LORA_PIPE</code> 读取启用栈，随机抽取 <code>lora_count</code> 个不同 LoRA 并按各槽位 <code>Model{i}S~Model{i}E</code> 覆盖模型强度（整数 / 1 / 2 / 3 位小数点四舍五入）。**其他行全部保留**：同一管道连接了 <code>LoRA Weight Normalizer ED</code> 时保留其有效基线强度（归一化强度 / 原强度×排除倍率），否则保留 Power Loader 原强度。<code>use_normalizer_excludes=true</code> 只控制随机候选池（排除 Normalizer 排除行）；关闭时所有启用行都可随机。<code>remove_unselected_loras</code>（默认 <code>false</code>）保留所有行；设为 <code>true</code> 时删除未抽中的普通行，但 Normalizer 当前启用的排除行固定保留（排除开关关闭的行不算排除，未抽中会被删除）。<p></p>
-    - <code>random_seed=0</code> 每次运行重新随机并在 <code>INFO</code> 打印实际 seed；<code>random_seed&gt;0</code> 可复现。输出已应用的 <code>MODEL</code>、携带随机子栈的新 <code>LORA_PIPE</code> 与 <code>INFO</code>（不是 <code>SCRIPT</code>）。<p></p>
-    - 详见 <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a>。<p></p>
+    - 推荐线性接线 <code>Power Lora Loader ED → LoRA Weight Normalizer ED → LoRA Random Selector ED</code>（或 <code>Power Lora Loader ED.LORA_PIPE → Selector.lora_pipe</code> 直接接）。从上游 <code>ED_LORA_PIPE</code> 随机抽取 <code>lora_count</code> 个不同 LoRA，按各槽位 <code>Model{i}S~Model{i}E</code> 覆盖模型强度（整数 / 1 / 2 / 3 位小数点四舍五入）。读取上游 Normalizer 的 <code>ed_locks</code>：<code>use_normalizer_excludes=true</code> 时排除行不参与随机并固定保留（强度=Normalizer 已应用强度）；关闭时全部行都可随机；其余未抽中行保留管道基线强度（无 Normalizer 时为 Power Loader 原强度）。<code>remove_unselected_loras</code>（默认 <code>false</code>）保留所有行；<code>true</code> 时只保留抽中行 + 锁定排除行。<p></p>
+    - 输出：<code>MODEL</code>、<code>LORA_PIPE</code>（最终有效栈，继续携带锁定信息）、<code>INFO</code>、<code>SEED</code>（本次实际使用的 seed，INT）、<code>SELECTED</code>（抽中 LoRA 与强度，<code>name: strength</code> 每行一条）；不是 <code>SCRIPT</code>。<code>random_seed=0</code> 每次运行重新随机，<code>&gt;0</code> 可复现（旧版 Selector→Normalizer / 并线图仍可经 prompt 回退识别）。<p></p>
+    - 图像元数据：<code>SEED</code> / <code>SELECTED</code> / <code>LORA_PIPE</code> / <code>INFO</code> 可接 <code>Save Image 🔔ED</code> 的可选输入，之后用 <code>Load Image 💬ED</code> 打开图片读回 <code>SEED</code> / <code>SELECTED_LORAS</code> / <code>ALL_LORAS</code> / <code>INFO</code>。详见 <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a> 与 <a href="IMAGE_LORA_METADATA_ED.md">IMAGE_LORA_METADATA_ED.md</a>。<p></p>
   </ul>
   </details>
   <details>

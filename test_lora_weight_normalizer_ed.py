@@ -689,12 +689,91 @@ class TestEDLoraNormalizer(unittest.TestCase):
             self.assertEqual(types["required"][rounding_key][0],
                              ["关闭", "保留1位小数点", "保留2位小数点"])
             self.assertEqual(types["required"][rounding_key][1]["default"], "关闭")
-        self.assertEqual(LoRAWeightNormalizerED.RETURN_TYPES, ("MODEL", "STRING"))
-        self.assertEqual(LoRAWeightNormalizerED.RETURN_NAMES, ("MODEL", "INFO"))
+        self.assertEqual(LoRAWeightNormalizerED.RETURN_TYPES,
+                         ("MODEL", "STRING", "ED_LORA_PIPE"))
+        self.assertEqual(LoRAWeightNormalizerED.RETURN_NAMES,
+                         ("MODEL", "INFO", "LORA_PIPE"))
+        self.assertIn("my_unique_id", types["hidden"])
         # optional wildcard accepts dynamically submitted exclude_lora_N rows
         self.assertIn("exclude_lora_7", types["optional"])
         self.assertIn("exclude_lora_7_toggle", types["optional"])
         self.assertIn("exclude_lora_7_strength", types["optional"])
+
+    def test_normalizer_pipe_stack_and_locks_helpers(self):
+        from ed_lora_normalizer import normalizer_pipe_stack, normalizer_pipe_locks
+        plan = build_normalizer_plan(
+            self.stack, mode="normalize", target_weight=5.0,
+            excluded_keys={ "moss\\accel_4step.safetensors" },
+            rounding_normalize="关闭", rounding_exclude="关闭",
+            excluded_multipliers={"moss\\accel_4step.safetensors": 0.5},
+        )
+        pipe_stack = normalizer_pipe_stack(plan, self.stack)
+        self.assertEqual(pipe_stack, [
+            ("Moss\\accel_4step.safetensors", 0.5, 1.0),  # 1.0 x 0.5
+            ("Moss\\style_a.safetensors", 3.0, 1.0),      # 0.6 / 1.0 * 5.0
+            ("Moss\\style_b.safetensors", 2.0, 1.0),      # 0.4 / 1.0 * 5.0
+        ])
+        locks = normalizer_pipe_locks(plan, source_node="1596")
+        self.assertEqual(locks["source_node"], "1596")
+        self.assertEqual(locks["mode"], "normalize")
+        self.assertEqual(locks["excluded_keys"], ["moss\\accel_4step.safetensors"])
+        self.assertEqual(locks["excluded_names"], ["Moss\\accel_4step.safetensors"])
+        self.assertEqual(locks["excluded_strengths"],
+                         {"moss\\accel_4step.safetensors": 0.5})
+
+        # blend mode: included rows are merged into the blended LoRA, so the
+        # emitted pipe only carries the fixed excluded rows.
+        blend_plan = build_normalizer_plan(
+            self.stack, mode="blend", target_weight=1.0,
+            excluded_keys={"moss\\accel_4step.safetensors"},
+            excluded_multipliers={"moss\\accel_4step.safetensors": 0.5},
+        )
+        self.assertEqual(normalizer_pipe_stack(blend_plan, self.stack), [
+            ("Moss\\accel_4step.safetensors", 0.5, 1.0),
+        ])
+        blend_locks = normalizer_pipe_locks(blend_plan)
+        self.assertEqual(blend_locks["mode"], "blend")
+        self.assertIsNone(blend_locks["source_node"])
+
+    def test_normalizer_node_emits_pipe_with_locks(self):
+        try:
+            from efficiency_nodes_ED import LoRAWeightNormalizerED
+            from xy_lora_ed import EDLoraPipe
+        except ImportError as exc:  # pragma: no cover - requires ComfyUI modules
+            self.skipTest(f"ComfyUI modules unavailable: {exc}")
+        node = LoRAWeightNormalizerED()
+        node._apply_one = lambda model, name, strength: f"{model}+{name}:{strength}"
+        pipe = EDLoraPipe("BASE", "CLIP", "M", "C", self.stack,
+                          available_loras=[row[0] for row in self.stack])
+        applied = []
+        def fake_apply(model, name, strength):
+            applied.append((name, strength))
+            return "MODEL+" + name
+        node._apply_one = fake_apply
+        model_out, report, new_pipe = node.apply_normalized(
+            pipe, mode="normalize", min_strength_map=0.0, target_weight=5.0,
+            rounding_normalize="关闭", rounding_exclude="关闭", exclude_count=1,
+            exclude_lora_1="Moss\\accel_4step.safetensors",
+            exclude_lora_1_toggle=True, exclude_lora_1_strength=0.5,
+            my_unique_id="1596",
+        )
+        self.assertTrue(model_out.startswith("MODEL+"))
+        self.assertIn("=== NORMALIZE MODE ===", report)
+        self.assertIsInstance(new_pipe, EDLoraPipe)
+        self.assertIs(new_pipe.base_model, pipe.base_model)
+        self.assertEqual(new_pipe.stack, [
+            ("Moss\\accel_4step.safetensors", 0.5, 1.0),
+            ("Moss\\style_a.safetensors", 3.0, 1.0),
+            ("Moss\\style_b.safetensors", 2.0, 1.0),
+        ])
+        self.assertEqual(applied, [
+            ("Moss\\accel_4step.safetensors", 0.5),
+            ("Moss\\style_a.safetensors", 3.0),
+            ("Moss\\style_b.safetensors", 2.0),
+        ])
+        self.assertEqual(new_pipe.ed_locks["source_node"], "1596")
+        self.assertEqual(new_pipe.ed_locks["excluded_keys"],
+                         ["moss\\accel_4step.safetensors"])
 
 
 if __name__ == "__main__":

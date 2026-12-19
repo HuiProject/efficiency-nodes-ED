@@ -196,6 +196,7 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
                                excluded_keys=(), excluded_multipliers=None,
                                excluded_rounding="关闭", baseline_strengths=None,
                                fixed_excluded_keys=None, remove_unselected=False,
+                               preserve_fixed_source=False,
                                rounding=DEFAULT_RANDOM_ROUNDING,
                                seed=0, max_rows=MAX_RANDOM_LORAS):
     """Build a deterministic (for a fixed seed) random strength-override plan.
@@ -219,6 +220,12 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
     active Normalizer-excluded rows (``fixed_excluded_keys``).  Rows whose
     exclude toggle is off are not in that set and can be removed unless
     randomly selected.  With the default False every row is preserved.
+
+    ``preserve_fixed_source=True`` keeps fixed excluded rows in
+    ``output_stack`` at their **source** strength while ``apply_rows`` still
+    uses ``source x multiplier``.  Used for legacy downstream wiring where a
+    downstream Normalizer will read the output pipe and apply its multiplier
+    itself (avoiding applying it twice).
     """
     digits, rounding_label = resolve_random_rounding(rounding)
     try:
@@ -354,6 +361,7 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
             strength = float(info["applied"])
             fixed.append(dict(info))
             kind = "fixed"
+            output_strength = float(info["source"]) if preserve_fixed_source else strength
         else:
             strength = baseline_strength
             kind = "preserved"
@@ -379,7 +387,9 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
             "strength": strength,
             "kind": kind,
         })
-        output_stack.append((name, strength, 0.0))
+        if kind != "fixed" or not preserve_fixed_source:
+            output_strength = strength
+        output_stack.append((name, output_strength, 0.0))
         apply_rows.append((name, strength, 0.0))
 
     warnings = []
@@ -410,6 +420,7 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
         "rounding_digits": digits,
         "requested_count": count,
         "remove_unselected": remove_unselected,
+        "preserve_fixed_source": bool(preserve_fixed_source),
         "total_stack_count": total_stack_count,
         "candidate_count": len(candidates),
         "candidate_names": list(candidates),
@@ -448,10 +459,21 @@ def format_random_report(plan):
         source = plan.get("normalizer_source")
         if filter_enabled:
             if source:
+                relation = plan.get("normalizer_relation")
+                suffix = ""
+                if plan.get("normalizer_pipe_lock"):
+                    suffix = ", pipe lock"
+                elif relation == "downstream":
+                    suffix = ", downstream"
                 lines.append(
                     f"Normalizer Exclude Filter: on "
-                    f"(LoRA Weight Normalizer #{source})"
+                    f"(LoRA Weight Normalizer #{source}{suffix})"
                 )
+                if plan.get("normalizer_pipe_lock"):
+                    lines.append(
+                        "Normalizer Exclude Source: LORA_PIPE lock metadata "
+                        "(upstream Normalizer output)"
+                    )
             else:
                 lines.append(
                     "Normalizer Exclude Filter: on "
@@ -521,4 +543,19 @@ def format_random_report(plan):
         lines.append("Ignored unknown normalizer exclude rows: " + ", ".join(unknown))
     for warning in plan.get("warnings", []):
         lines.append(f"warning: {warning}")
+    return "\n".join(lines)
+
+
+def format_selected_loras(plan):
+    """Compact ``name: strength`` lines for the randomly selected LoRAs.
+
+    Used as the ``SELECTED`` STRING output of LoRA Random Selector ED (e.g.
+    wired into Save Image 🔔ED ``selected_loras`` metadata).  Empty string when
+    nothing was selected.
+    """
+    digits = int((plan or {}).get("rounding_digits", 2))
+    lines = []
+    for item in (plan or {}).get("selected", []) or []:
+        strength = float(item.get("strength", 0.0))
+        lines.append(f"{item.get('name')}: {strength:.{digits}f}")
     return "\n".join(lines)

@@ -490,6 +490,63 @@ def normalized_cell_stack(cell_stack, plan):
     return effective
 
 
+def normalizer_pipe_stack(plan, stack):
+    """Effective stack emitted by ``LoRA Weight Normalizer ED.LORA_PIPE``.
+
+    Normalize mode keeps every input row in order at its applied model strength
+    (included rows normalized / min-mapped / rounded; excluded rows
+    ``source x multiplier`` rounded).  Blend mode merges included LoRAs into the
+    single blended LoRA carried by MODEL, so its pipe only carries the fixed
+    excluded rows at their applied strengths (included rows have no per-row
+    strength and are not represented).
+    """
+    if not plan:
+        return []
+    rows = list(stack or [])
+    result = []
+    if plan.get("mode") == "normalize":
+        for item, row in zip(plan.get("items", []), rows):
+            clip = float(row[2]) if len(row) > 2 else 0.0
+            result.append((str(item["name"]), float(item["applied"]), clip))
+        return result
+    by_key = {str(item.get("key")): item for item in plan.get("items", [])}
+    for row in rows:
+        name = str(row[0])
+        item = by_key.get(normalize_name(name))
+        if item is None or not item.get("excluded"):
+            continue
+        clip = float(row[2]) if len(row) > 2 else 0.0
+        result.append((name, float(item["applied"]), clip))
+    return result
+
+
+def normalizer_pipe_locks(plan, source_node=None):
+    """Lock metadata attached to the Normalizer's ``LORA_PIPE`` output.
+
+    Downstream ``LoRA Random Selector ED`` reads this metadata to keep the
+    Normalizer's active excluded rows out of the random candidate pool (when
+    ``use_normalizer_excludes`` is on) and fixed at their applied strengths.
+    """
+    plan = plan or {}
+    excluded_keys = []
+    excluded_names = []
+    excluded_strengths = {}
+    for item in plan.get("items", []):
+        if not item.get("excluded"):
+            continue
+        key = str(item.get("key"))
+        excluded_keys.append(key)
+        excluded_names.append(str(item.get("name")))
+        excluded_strengths[key] = float(item.get("applied", 0.0))
+    return {
+        "source_node": None if source_node in (None, "") else str(source_node),
+        "mode": plan.get("mode", "normalize"),
+        "excluded_keys": excluded_keys,
+        "excluded_names": excluded_names,
+        "excluded_strengths": excluded_strengths,
+    }
+
+
 # <4> 生成与 Star 节点同风格、并标注排除行与强度舍入的 INFO 文本。
 def format_normalizer_report(plan, unknown_excludes=()):
     lines = []

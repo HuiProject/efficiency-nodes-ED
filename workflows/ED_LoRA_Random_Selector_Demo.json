@@ -253,8 +253,7 @@
      "shape": 3,
      "type": "ED_LORA_PIPE",
      "links": [
-      2,
-      4
+      2
      ]
     },
     {
@@ -330,7 +329,7 @@
    "id": 5,
    "type": "LoRA Weight Normalizer 💬ED",
    "pos": [
-    1430.0,
+    950.0,
     115.0
    ],
    "size": [
@@ -351,7 +350,7 @@
      "localized_name": "lora_pipe",
      "name": "lora_pipe",
      "type": "ED_LORA_PIPE",
-     "link": 4
+     "link": 2
     },
     {
      "label": "mode",
@@ -430,9 +429,18 @@
      "links": [
       6
      ]
+    },
+    {
+     "label": "LORA_PIPE",
+     "localized_name": "LORA_PIPE",
+     "name": "LORA_PIPE",
+     "type": "ED_LORA_PIPE",
+     "links": [
+      4
+     ]
     }
    ],
-   "title": "LoRA Weight Normalizer ED · baseline + exclude config",
+   "title": "LoRA Weight Normalizer ED · linear stage 1 (normalize + exclude 4step)",
    "widgets_values": [
     "normalize",
     0.0,
@@ -460,8 +468,8 @@
    "id": 6,
    "type": "PreviewAny",
    "pos": [
-    1430.0,
-    560.0
+    950.0,
+    500.0
    ],
    "size": [
     450,
@@ -500,7 +508,7 @@
    ],
    "widgets_values": [],
    "widgets_values_named": {},
-   "title": "Selector-fixed + Normalizer INFO"
+   "title": "Normalizer INFO · normalized strengths + fixed excluded rows"
   },
   {
    "id": 7,
@@ -1151,7 +1159,7 @@
    "id": 11,
    "type": "LoRA Random Selector 💬ED",
    "pos": [
-    950.0,
+    1430.0,
     115.0
    ],
    "size": [
@@ -1172,7 +1180,7 @@
      "localized_name": "lora_pipe",
      "name": "lora_pipe",
      "type": "ED_LORA_PIPE",
-     "link": 2
+     "link": 4
     },
     {
      "label": "use_normalizer_excludes",
@@ -1252,9 +1260,23 @@
      "links": [
       7
      ]
+    },
+    {
+     "label": "SEED",
+     "localized_name": "SEED",
+     "name": "SEED",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "SELECTED",
+     "localized_name": "SELECTED",
+     "name": "SELECTED",
+     "type": "STRING",
+     "links": []
     }
    ],
-   "title": "LoRA Random Selector ED · override 2/5 Normalize LoRAs, keep others",
+   "title": "LoRA Random Selector ED · linear stage 2 (randomize 2 of 5 Normalize LoRAs)",
    "widgets_values": [
     true,
     false,
@@ -1282,7 +1304,7 @@
    "id": 12,
    "type": "PreviewAny",
    "pos": [
-    950.0,
+    1430.0,
     500.0
    ],
    "size": [
@@ -1585,8 +1607,8 @@
     880.0
    ],
    "size": [
-    1330.0,
-    620.0
+    1380.0,
+    760.0
    ],
    "flags": {},
    "order": 14,
@@ -1596,7 +1618,7 @@
    "outputs": [],
    "title": "说明 · 随机选择 → 归一化 接线",
    "widgets_values": [
-    "LoRA Random Selector 接线演练（Normalizer 作为基线/排除配置，Selector 做随机强度覆盖）\n\n接线：\nUNETLoader.MODEL → Power Lora Loader ED.model\nPower Lora Loader ED.LORA_PIPE ──> LoRA Random Selector.lora_pipe\n                                  ├─ Selector.LORA_PIPE → Context Big.lora_pipe（完整最终栈）\n                                  └─ Selector.MODEL → Context Big.model（最终模型）\nPower Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer.lora_pipe（与 Selector 同源 = 已连接）\n                                  ├─ Normalizer.INFO → PreviewAny（基线/排除预览）\n                                  └─ Normalizer.MODEL（不接主链；可选接 If/Else 与 Selector 切换）\nPower Lora Loader ED.CONTEXT → Context Big.base_ctx\n\n语义：\n• use_normalizer_excludes = true：随机候选 = Power Loader 启用行 − Normalizer 启用的排除行；\n  本图 6 行中排除 4step，所以仅从 5 个风格 LoRA 中随机抽 2 个。\n• 未抽中的 LoRA 全部保留，不会消失：\n  - 连接了同一 Power Loader 管道的 Normalizer 时，其他行采用 Normalizer 的有效强度作为基线：\n    本图 target_weight = 3.0，5 个风格原总权重 2.0 → 系数 1.5：0.8→1.2、0.4→0.6、0.2→0.3；\n    被排除的 4step 按 原强度 1.0 × 倍率 1.0 = 1.0 保留。\n  - 未连接 Normalizer（或 Normalizer 不在同一 LORA_PIPE 源）时，其他行保持 Power Loader 原强度。\n• 抽中的 2 行用随机强度覆盖基线：Model1S~Model1E = 0.20~0.80，Model2S~Model2E = 0.30~0.70，\n  rounding = 2位小数点，random_seed = 0（每次运行随机，实际 seed 打印在 Selector INFO）。\n• use_normalizer_excludes = false：随机候选 = Power Loader 所有启用行（含 4step 等被 Normalizer 排除的行）；\n  未抽中的其他行仍保留基线（Normalizer 有效强度或 Power Loader 原强度）。\n• remove_unselected_loras（默认 false）：false = 保留全部未抽中行（本图设置）；\n  true = 删除未抽中行，只保留随机抽中的行 + 所连 Normalizer 的启用排除行（本图 4step 固定保留 1.0）；\n  exclude_lora_N_toggle 关闭的行不算排除，删除模式下未抽中会被删除；未连接 Normalizer 时只保留抽中的行。\n• Selector.LORA_PIPE 输出包含全部启用行的最终强度（抽中行=随机值，其他行=基线），保持原栈顺序；\n  Selector.MODEL 就是应用该最终栈后的模型。\n• 为什么不能把 Selector 接到 Normalizer.MODEL 之后：Normalizer 只输出 MODEL / INFO，没有 LORA_PIPE；\n  Selector 必须读取 Power Loader.LORA_PIPE，Normalizer 在同一管道上提供基线强度与排除表。\n"
+    "LoRA Random Selector 线性接线演练：Power Lora Loader ED → LoRA Weight Normalizer ED → LoRA Random Selector ED → Context Big → KSampler\n\n接线（线性，不并线）：\nUNETLoader.MODEL → Power Lora Loader ED.model\nPower Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer ED.lora_pipe\nLoRA Weight Normalizer ED.LORA_PIPE（新输出：最终有效强度 + 排除行锁定信息）──> LoRA Random Selector ED.lora_pipe\nLoRA Weight Normalizer ED.INFO ──> PreviewAny / ShowText\nLoRA Random Selector ED.MODEL ──> Context Big.model ──> KSampler (Efficient) ED\nLoRA Random Selector ED.LORA_PIPE ──> Context Big.lora_pipe\nLoRA Random Selector ED.INFO / SEED / SELECTED ──> PreviewAny / ShowText / Save Image 🔔ED\n\n语义：\n1) Normalizer 先执行（本图 target_weight = 3.0，排除 4step 倍率 1.0）：\n   • 5 个风格 LoRA 原总权重 2.0 → 归一化系数 1.5：0.8→1.2、0.4→0.6、0.2→0.3；\n   • 被排除的 4step 按 原强度 1.0 × 倍率 1.0 = 1.0 固定保留（不参与归一化）；\n   • LORA_PIPE 携带全部 6 行的最终强度（归一化后的 5 行 + 固定 1.0 的 4step）\n     以及锁定信息（哪些行是 Normalizer 排除行）。\n2) Random Selector 后执行（use_normalizer_excludes = true，lora_count = 2）：\n   • 从 Normalizer 的 LORA_PIPE 读取锁定信息：4step 不参与随机、固定保持 1.0；\n   • 只从 5 个 Normalize LoRA 中随机抽 2 个，用 Model1S~Model1E (0.2~0.8)、\n     Model2S~Model2E (0.3~0.7) 的随机强度覆盖它们的归一化基线（rounding = 2位小数点）；\n   • 其余 3 个未抽中的 Normalize LoRA 保留 Normalizer 的归一化强度（基线），不会删除；\n   • remove_unselected_loras = false（保留全部行）；true 时只保留抽中行 + 固定排除行；\n   • 输出：MODEL（最终模型）、LORA_PIPE（最终有效栈）、INFO、SEED（本次实际 seed，INT）、\n     SELECTED（抽中 LoRA 与强度，name: strength 每行一条）。\n3) 也可以更简单：Power Lora Loader ED.LORA_PIPE → LoRA Random Selector ED（跳过 Normalizer），\n   此时没有锁定排除行，所有启用行都可随机。\n\n生成图元数据记录（可选）：\n• 扩展后的 Save Image 🔔ED 支持可选输入：used_seed（接 Selector.SEED）、selected_loras（接 Selector.SELECTED）、\n  lora_pipe（接 Selector.LORA_PIPE 或 Normalizer.LORA_PIPE，写入全部行及强度）、info（接 INFO 文本）。\n• 写入 PNG 文本块：ed_seed / ed_selected_loras / ed_all_loras / ed_lora_info，并生成 A1111 兼容的\n  parameters 摘要（通用图像信息查看器可显示）。\n• Load Image 💬ED 新增输出 SEED / SELECTED_LORAS / ALL_LORAS / LORA_INFO，可读回保存图的元数据。\n• 若使用 Image Saver (comfyui-image-saver) 的 Load Image with Metadata，可看到 parameters 里的摘要。"
    ]
   }
  ],
@@ -1613,7 +1635,7 @@
    2,
    4,
    1,
-   11,
+   5,
    0,
    "ED_LORA_PIPE"
   ],
@@ -1627,9 +1649,9 @@
   ],
   [
    4,
-   4,
-   1,
    5,
+   2,
+   11,
    0,
    "ED_LORA_PIPE"
   ],
@@ -1757,7 +1779,7 @@
   },
   {
    "id": 3,
-   "title": "3 · LoRA Random Selector ED · random override 2 of 5 Normalize LoRAs",
+   "title": "3 · LoRA Weight Normalizer ED · linear stage 1 (normalize + exclude)",
    "bounding": [
     930.0,
     40.0,
@@ -1769,7 +1791,7 @@
   },
   {
    "id": 4,
-   "title": "4 · LoRA Weight Normalizer ED · connected baseline + exclude config",
+   "title": "4 · LoRA Random Selector ED · linear stage 2 (randomize 2 of 5)",
    "bounding": [
     1420.0,
     40.0,
@@ -1793,12 +1815,12 @@
   },
   {
    "id": 6,
-   "title": "6 · 说明（Selector 与 Normalizer 接线与保留语义）",
+   "title": "6 · 说明（线性接线 Normalizer → Random Selector 与元数据记录）",
    "bounding": [
     450.0,
     860.0,
-    1370.0,
-    560.0
+    1450.0,
+    820.0
    ],
    "color": "#3b4252",
    "flags": {}

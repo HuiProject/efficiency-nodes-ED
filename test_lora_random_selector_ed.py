@@ -463,8 +463,11 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertIn("prompt", types["hidden"])
         self.assertIn("model_1_s", types["optional"])
         self.assertIn("model_1_e", types["optional"])
-        self.assertEqual(cls.RETURN_TYPES, ("MODEL", "ED_LORA_PIPE", "STRING"))
-        self.assertEqual(cls.RETURN_NAMES, ("MODEL", "LORA_PIPE", "INFO"))
+        self.assertEqual(cls.RETURN_TYPES,
+                         ("MODEL", "ED_LORA_PIPE", "STRING", "INT", "STRING"))
+        self.assertEqual(cls.RETURN_NAMES,
+                         ("MODEL", "LORA_PIPE", "INFO", "SEED", "SELECTED"))
+        self.assertIn("my_unique_id", types["hidden"])
 
     def test_select_random_overrides_selected_and_preserves_source_rows(self):
         selector = self.module.LoRARandomSelectorED()
@@ -476,7 +479,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
 
         selector._apply_one = fake_apply
         with redirect_stdout(io.StringIO()):
-            model_out, new_pipe, report = selector.select_random(
+            model_out, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=False,
                 lora_count=2,
@@ -520,7 +523,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         )
         prompt = self._prompt()
         with redirect_stdout(io.StringIO()):
-            _model, new_pipe, report = selector.select_random(
+            _model, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=True,
                 lora_count=10,
@@ -561,7 +564,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         selector._apply_one = lambda model, name, strength: model
         prompt = self._prompt()
         with redirect_stdout(io.StringIO()):
-            _m, new_pipe, report = selector.select_random(
+            _m, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=False,
                 lora_count=1,
@@ -597,7 +600,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         selector._apply_one = lambda model, name, strength: model
         prompt = self._prompt(exclude_toggle=False)
         with redirect_stdout(io.StringIO()):
-            _m, new_pipe, report = selector.select_random(
+            _m, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=True,
                 lora_count=10,
@@ -623,7 +626,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         selector._apply_one = lambda model, name, strength: model
         prompt = self._prompt(selector_origin="4", normalizer_origin="99")
         with redirect_stdout(io.StringIO()):
-            _m, new_pipe, report = selector.select_random(
+            _m, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=True,
                 lora_count=1,
@@ -651,7 +654,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         selector._apply_one = lambda model, name, strength: model
         prompt = self._prompt(mode="blend", target_weight=1.0)
         with redirect_stdout(io.StringIO()):
-            _m, new_pipe, report = selector.select_random(
+            _m, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=True,
                 lora_count=1,
@@ -682,7 +685,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         selector._apply_one = lambda model, name, strength: model
         prompt = self._prompt()
         with redirect_stdout(io.StringIO()):
-            _m, new_pipe, report = selector.select_random(
+            _m, new_pipe, report, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=True,
                 remove_unselected_loras=True,
@@ -722,7 +725,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         # Active exclude row is kept fixed even when candidate filtering is off.
         prompt_active = self._prompt()
         with redirect_stdout(io.StringIO()):
-            _m, pipe_active, report_active = selector.select_random(
+            _m, pipe_active, report_active, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=False,
                 remove_unselected_loras=True,
@@ -743,7 +746,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         # nothing is kept when lora_count=0 and removal is enabled.
         prompt_toggle_off = self._prompt(exclude_toggle=False)
         with redirect_stdout(io.StringIO()):
-            _m2, pipe_off, report_off = selector.select_random(
+            _m2, pipe_off, report_off, seed_out, selected_out = selector.select_random(
                 self.pipe,
                 use_normalizer_excludes=True,
                 remove_unselected_loras=True,
@@ -757,6 +760,213 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertIn("Remove Unselected LoRAs: on", report_off)
         self.assertIn("Removed LoRAs: 3", report_off)
         self.assertNotIn("Fixed Excluded LoRAs", report_off)
+
+    def test_seed_and_selected_outputs(self):
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        with redirect_stdout(io.StringIO()):
+            _model, _pipe, _report, seed_out, selected_out = selector.select_random(
+                self.pipe,
+                use_normalizer_excludes=False,
+                lora_count=2,
+                rounding="1位小数点",
+                random_seed=7,
+                model_1_s=0.2, model_1_e=0.4,
+                model_2_s=0.6, model_2_e=0.8,
+            )
+        expected = build_random_selection_plan(
+            self.stack, 2, [(1, 0.2, 0.4), (2, 0.6, 0.8)],
+            rounding="1位小数点", seed=7,
+        )
+        self.assertEqual(seed_out, 7)
+        self.assertIsInstance(seed_out, int)
+        lines = selected_out.split("\n")
+        self.assertEqual(lines, [
+            f"{item['name']}: {item['strength']:.1f}"
+            for item in expected["selected"]
+        ])
+        # random_seed=0 -> fresh seed; SEED exposes the actual seed used.
+        with redirect_stdout(io.StringIO()):
+            _m, _p, _r, fresh_seed, fresh_selected = selector.select_random(
+                self.pipe, use_normalizer_excludes=False, lora_count=1,
+                rounding="1位小数点", random_seed=0,
+                model_1_s=0.5, model_1_e=0.5,
+            )
+        self.assertGreater(fresh_seed, 0)
+        fresh_name, fresh_strength = fresh_selected.split(": ")
+        self.assertIn(fresh_name, [name for name, _s, _c in self.stack])
+        self.assertEqual(fresh_strength, "0.5")
+
+    def test_linear_pipe_locks_exclude_normalizer_rows_and_keep_pipe_baseline(self):
+        """Normalizer -> Selector linear chain: the Normalizer's LORA_PIPE carries
+        normalized strengths in pipe.stack and locks in ed_locks.  The selector
+        must use pipe strengths as baseline, skip locked rows as candidates and
+        keep them fixed at their already-applied (normalized pipe) strengths."""
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        # Normalized pipe: figz locked at 0.4 (0.8 x 0.5), others normalized to 2.5.
+        normalized_pipe = EDLoraPipe(
+            self.pipe.base_model, self.pipe.base_clip, "NORM_MODEL", self.pipe.base_clip,
+            [
+                ("Moss\\figz_style-Moss.safetensors", 0.4, 0.0),
+                ("Moss\\cinevivid_mossV1.safetensors", 2.5, 0.0),
+                ("Moss\\realistic_v1.safetensors", 2.5, 0.0),
+            ],
+            available_loras=self.pipe.available_loras,
+        )
+        normalized_pipe.ed_locks = {
+            "source_node": "1596",
+            "mode": "normalize",
+            "excluded_keys": ["moss/figz_style-moss.safetensors"],
+            "excluded_names": ["Moss\\figz_style-Moss.safetensors"],
+            "excluded_strengths": {"moss/figz_style-moss.safetensors": 0.4},
+        }
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, seed_out, selected_out = selector.select_random(
+                normalized_pipe,
+                use_normalizer_excludes=True,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=2,
+                model_1_s=0.3, model_1_e=0.3,
+            )
+        # figz is locked: not randomized, fixed at normalized pipe strength 0.4
+        # (the 0.5 multiplier is NOT applied a second time).
+        # One of cine/real is randomized to 0.3; the other keeps pipe baseline 2.5.
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        self.assertEqual(list(output_map), [name for name, _m2, _c in self.stack])
+        self.assertEqual(output_map["Moss\\figz_style-Moss.safetensors"], 0.4)
+        candidates = ["Moss\\cinevivid_mossV1.safetensors",
+                      "Moss\\realistic_v1.safetensors"]
+        selected = [name for name in candidates if output_map[name] == 0.3]
+        self.assertEqual(len(selected), 1)
+        other = next(name for name in candidates if name != selected[0])
+        self.assertEqual(output_map[other], 2.5)
+        self.assertEqual(seed_out, 2)
+        self.assertEqual(selected_out, f"{selected[0]}: 0.3")
+        self.assertIn("Normalizer Exclude Filter: on (LoRA Weight Normalizer #1596, pipe lock)", report)
+        self.assertIn("Normalizer Exclude Source: LORA_PIPE lock metadata", report)
+        self.assertIn("Baseline Strength Source (other LoRAs): LoRA Weight Normalizer #1596 "
+                      "(normalized LORA_PIPE strengths)", report)
+        self.assertIn("Normalizer Excluded LoRAs: 1", report)
+        self.assertIn("Fixed Excluded LoRAs (kept, not randomized): 1", report)
+        self.assertIn("[fixed] Moss\\figz_style-Moss.safetensors: 0.400 x 1.00 -> 0.400", report)
+        # locks are propagated to the selector output pipe
+        self.assertEqual(out_pipe.ed_locks.get("excluded_keys"), ["moss/figz_style-moss.safetensors"])
+
+    def test_linear_pipe_locks_filter_off_allows_locked_rows_as_candidates(self):
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        normalized_pipe = EDLoraPipe(
+            "BASE", "CLIP", "M", "C",
+            [
+                ("Moss\\figz_style-Moss.safetensors", 0.4, 0.0),
+                ("Moss\\cinevivid_mossV1.safetensors", 2.5, 0.0),
+                ("Moss\\realistic_v1.safetensors", 2.5, 0.0),
+            ],
+        )
+        normalized_pipe.ed_locks = {
+            "source_node": "1596", "mode": "normalize",
+            "excluded_keys": ["moss/figz_style-moss.safetensors"],
+            "excluded_names": ["Moss\\figz_style-Moss.safetensors"],
+            "excluded_strengths": {"moss/figz_style-moss.safetensors": 0.4},
+        }
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, _seed, _sel = selector.select_random(
+                normalized_pipe,
+                use_normalizer_excludes=False,
+                lora_count=3,
+                rounding="1位小数点",
+                random_seed=5,
+                **{f"model_{i}_{side}": 0.6 for i in range(1, 4) for side in ("s", "e")},
+            )
+        # filter off: every pipe row is eligible, including the previously locked one
+        self.assertEqual(out_pipe.stack, [
+            (name, 0.6, 0.0) for name in (
+                "Moss\\figz_style-Moss.safetensors",
+                "Moss\\cinevivid_mossV1.safetensors",
+                "Moss\\realistic_v1.safetensors",
+            )
+        ])
+        self.assertIn("Normalizer Exclude Filter: off (all enabled rows eligible)", report)
+        self.assertIn("Normalizer Exclude Filter: off", report)
+
+    def test_linear_pipe_locks_remove_unselected_keeps_locked_rows(self):
+        locked_name = "Moss\\figz_style-Moss.safetensors"
+        pipe = self.pipe
+        pipe.ed_locks = {
+            "source_node": "1596", "mode": "normalize",
+            "excluded_keys": ["moss/figz_style-moss.safetensors"],
+            "excluded_names": [locked_name],
+            "excluded_strengths": {"moss/figz_style-moss.safetensors": 0.8},
+        }
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, _seed, _sel = selector.select_random(
+                pipe,
+                use_normalizer_excludes=True,
+                remove_unselected_loras=True,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=2,
+                model_1_s=0.3, model_1_e=0.3,
+            )
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        self.assertEqual(len(out_pipe.stack), 2)
+        self.assertEqual(output_map[locked_name], 0.8)
+        selected = [name for name in output_map if name != locked_name]
+        self.assertEqual(output_map[selected[0]], 0.3)
+        self.assertIn("Fixed Excluded LoRAs (kept, not randomized): 1", report)
+
+    def test_legacy_downstream_normalizer_wiring_is_recognized(self):
+        """Legacy Selector -> Normalizer wiring (Normalizer downstream of selector)
+        still recognizes excludes from the prompt, keeps source strengths as
+        baseline and does NOT multiply excluded rows in the output pipe twice."""
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        prompt = {
+            "4": {"class_type": "Power Lora Loader 💬ED (LORA_STACK)", "inputs": {}},
+            "11": {"class_type": "LoRA Random Selector 💬ED",
+                   "inputs": {"lora_pipe": ["4", 1]}},
+            "15": {"class_type": "LoRA Weight Normalizer 💬ED",
+                   "inputs": {
+                       "lora_pipe": ["11", 1],
+                       "mode": "normalize", "min_strength_map": 0.0,
+                       "target_weight": 5.0,
+                       "rounding_normalize": "关闭", "rounding_exclude": "关闭",
+                       "exclude_count": 1,
+                       "exclude_lora_1": "Moss\\figz_style-Moss.safetensors",
+                       "exclude_lora_1_toggle": True,
+                       "exclude_lora_1_strength": 0.5,
+                   }},
+        }
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, _seed, _sel = selector.select_random(
+                self.pipe,
+                use_normalizer_excludes=True,
+                lora_count=2,
+                rounding="1位小数点",
+                random_seed=4,
+                prompt=prompt,
+                my_unique_id="11",
+                model_1_s=0.2, model_1_e=0.2,
+                model_2_s=0.2, model_2_e=0.2,
+                model_3_s=0.2, model_3_e=0.2,
+            )
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        # Downstream Normalizer applies 0.8 x 0.5 itself, so the selector's output
+        # pipe keeps the fixed excluded row at its SOURCE strength 0.8.
+        self.assertEqual(output_map["Moss\\figz_style-Moss.safetensors"], 0.8)
+        # Non-selected rows keep source strengths (downstream Normalizer normalizes).
+        self.assertIn("Baseline Strength Source (other LoRAs): Power Loader ED "
+                      "(source strengths; LoRA Weight Normalizer #15 downstream will normalize)",
+                      report)
+        self.assertIn("Normalizer Exclude Filter: on (LoRA Weight Normalizer #15, downstream)",
+                      report)
+        self.assertIn("Filtered By Normalizer Excludes: 1", report)
+        self.assertIn("[fixed] Moss\\figz_style-Moss.safetensors: 0.800 x 0.50 -> 0.400",
+                      report)
 
     def test_invalid_pipe_and_missing_base_model_raise(self):
         selector = self.module.LoRARandomSelectorED()
