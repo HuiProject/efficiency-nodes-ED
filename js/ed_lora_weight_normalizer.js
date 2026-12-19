@@ -460,6 +460,67 @@ function setMinStrengthMapWidget(node, value) {
     target.value = Number.isFinite(parsed) ? Math.max(0, Math.min(10, parsed)) : 0;
 }
 
+// Conditional highlight for native numeric parameter bars: min_strength_map
+// keeps the default widget colors at 0 and turns yellow when non-zero.  The
+// native widget object (serialization, click/drag/prompt handlers) is kept;
+// only its canvas draw is replaced so the bar recolors immediately.
+const PARAM_ACTIVE_BG = "#F2C94C";
+const PARAM_ACTIVE_BORDER = "#FFE79A";
+const PARAM_ACTIVE_TEXT = "#1F1F1F";
+const PARAM_ACTIVE_LABEL = "rgba(31, 31, 31, 0.72)";
+
+function drawParameterBar(ctx, node, width, y, height, item, active) {
+    const h = height || LiteGraph.NODE_WIDGET_HEIGHT;
+    const margin = 10;
+    const frameWidth = Number(width) || Number(node?.size?.[0]) || 280;
+    const boxWidth = Math.max(40, frameWidth - margin * 2);
+    const cy = y + h * 0.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(margin, y, boxWidth, h, [h * 0.5]);
+    ctx.fillStyle = active ? PARAM_ACTIVE_BG : LiteGraph.WIDGET_BGCOLOR;
+    ctx.fill();
+    ctx.strokeStyle = active ? PARAM_ACTIVE_BORDER : LiteGraph.WIDGET_OUTLINE_COLOR;
+    ctx.stroke();
+    ctx.font = `${Math.max(10, Math.round(h * 0.55))}px sans-serif`;
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = active ? PARAM_ACTIVE_TEXT : LiteGraph.WIDGET_TEXT_COLOR;
+    drawTriangle(ctx, margin + 14, cy, -1);
+    drawTriangle(ctx, margin + boxWidth - 14, cy, 1);
+    const label = String(item.label || item.name || "");
+    const numeric = Number(item.value);
+    const precision = Number.isInteger(item.options?.precision) ? item.options.precision : 2;
+    const valueText = Number.isFinite(numeric) ? numeric.toFixed(precision) : String(item.value ?? "");
+    const valueWidth = ctx.measureText(valueText).width;
+    const left = margin + 28;
+    const right = margin + boxWidth - 28;
+    const labelWidth = Math.max(0, right - left - valueWidth - 8);
+    if (labelWidth > 4) {
+        ctx.fillStyle = active ? PARAM_ACTIVE_LABEL : LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+        ctx.textAlign = "left";
+        ctx.fillText(fitText(ctx, label, labelWidth), left, cy);
+    }
+    ctx.fillStyle = active ? PARAM_ACTIVE_TEXT : LiteGraph.WIDGET_TEXT_COLOR;
+    ctx.textAlign = "right";
+    ctx.fillText(fitText(ctx, valueText, Math.max(0, right - left)), right, cy);
+    ctx.restore();
+}
+
+function installParameterHighlights(node) {
+    const target = widget(node, "min_strength_map");
+    if (!target || target.__edNormMinMapHighlight) return;
+    try {
+        target.draw = function (ctx, nodeArg, width, y, height) {
+            const value = Number(this?.value ?? target.value);
+            const active = Number.isFinite(value) && Math.abs(value) > 1e-9;
+            drawParameterBar(ctx, nodeArg, width, y, height, this || target, active);
+        };
+        target.__edNormMinMapHighlight = true;
+    } catch (error) {
+        console.warn("[ED-UI] min_strength_map highlight draw unavailable", error);
+    }
+}
+
 function restoreSavedRows(node) {
     if (node.__edNormRowsRestored) return;
     const saved = node.__edNormSavedValues;
@@ -625,7 +686,8 @@ function initialize(node) {
             } finally {
                 this.__edNormSyncing = false;
             }
-        } else if (typeof widgetName === "string" && widgetName.startsWith("exclude_lora_")) {
+        } else if (widgetName === "min_strength_map" ||
+                   (typeof widgetName === "string" && widgetName.startsWith("exclude_lora_"))) {
             this.setDirtyCanvas?.(true, true);
         }
         return result;
@@ -657,7 +719,11 @@ function initialize(node) {
     ensureRows(node, countValue(countWidget?.value, 0));
     refreshChoices(node);
     applyButtonLabels(node);
-    setTimeout(() => applyButtonLabels(node), 0);
+    installParameterHighlights(node);
+    setTimeout(() => {
+        applyButtonLabels(node);
+        installParameterHighlights(node);
+    }, 0);
 }
 
 app.registerExtension({
@@ -691,5 +757,6 @@ setInterval(() => {
         if (!isNormalizer(node)) continue;
         refreshChoices(node);
         applyButtonLabels(node);
+        installParameterHighlights(node);
     }
 }, 1000);

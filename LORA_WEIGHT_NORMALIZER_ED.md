@@ -104,7 +104,13 @@ Applied LoRAs:
 - 该参数**优先级高于 `target_weight`**：开启后 target 不再参与计算（不同 target 得到完全相同的应用强度，总权重随堆栈比例自然浮动）。
 - **只影响 Normalize 的 LoRA**：排除行仍按 `原强度 × 该行倍率` 单独应用；`blend` 模式忽略该参数（合并权重只看相对比例）。
 - 与 `rounding_normalize` 可叠加：映射后的强度再按 1/2 位小数四舍五入。
+- `min_strength_map` 参数条在 `0` 时保持默认配色，非 `0` 时前端高亮为黄色（只改绘制，不影响取值、点击/输入、序列化与 prompt）。
 - 若 Normalize 的 LoRA 全为 0 强度或无参与行，则映射不激活并在 INFO 给出 warning。
+
+## 与 XY LoRA Sweep / XY Plot 的关系
+
+- **正常出图（XY 节点未启用/已禁用）**：`Power Loader → Normalizer → If/Else → Context Big.model → KSampler`，归一化后的模型（含 `target_weight` / `min_strength_map` / rounding / 排除行倍率）生效。
+- **XY Input: LoRA Sweep / XY Plot（ED Sweep 轴）执行时**：`KSampler (Efficient) ED` 的 `sample_lora_sweep_v2` / `sample_lora_xy_grid_v2` 会从 Sweep 节点的 `lora_pipe` 输入取 `pipe.base_model` 与原始 `pipe.stack` 重建每个 cell；扫描目标 LoRA 使用 Sweep 行里的扫描强度（first→last），其余 LoRA 使用 Power Loader 原始强度。**该路径不使用 `Context Big.model`，也不会调用 Normalizer**，因此 `target_weight`、`min_strength_map`、`rounding_normalize/exclude`、排除行倍率在 XY 网格单元格里均不生效（仅 legacy overlay 分支沿用已应用模型）。若 Sweep 节点仍连接 `#1553.LORA_PIPE`，XY 以 Sweep 里的强度 + Power Loader 原始栈为准。
 
 ## 边界日志
 
