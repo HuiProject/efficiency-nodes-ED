@@ -2816,14 +2816,15 @@ class KSampler_ED():
             "refiner_ratio": 0.2,
             "tiled_vae": False,
         }
-        # if vae_decode != "true (tiled)":
-            # vae_decode = "true"
+        # API/frontend prompts may omit extra_pnginfo or workflow metadata;
+        # keep a concrete decode mode instead of returning an unbound local.
+        vae_decode = "true (tiled)" if properties['tiled_vae'] else "true"
 
         if extra_pnginfo and "workflow" in extra_pnginfo:
             workflow = extra_pnginfo["workflow"]
-            for node in workflow["nodes"]:
-                if node["id"] == int(my_unique_id):
-                    props = node["properties"]
+            for node in workflow.get("nodes", []):
+                if node.get("id") == int(my_unique_id):
+                    props = node.get("properties") or {}
                     properties['mask_detailer_mode'] = props.get("MaskDetailer mode", False)
                     properties['drop_size'] = int(props.get("(MaskDetailer) drop size", 5))
                     properties['cycle'] = int(props.get("(MaskDetailer) cycle", 1))

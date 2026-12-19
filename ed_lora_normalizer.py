@@ -5,10 +5,19 @@ Replicates the StarNodes ``Star Dynamic LoRA Weight`` math (``normalize`` /
 pipe, so a workflow never has to duplicate LoRA rows or strengths into the
 normalizer node.
 
-Node-owned parameters are only ``mode``, ``target_weight`` and the exclude
-rows.  Excluded LoRAs are kept OUTSIDE the normalised total and are applied
-at their original Power Loader strengths (for example a 4-step accelerator
-LoRA that must stay at 1.0 while the style stack is normalised).
+Node-owned parameters: ``mode`` (``normalize`` / ``blend``),
+``min_strength_map`` (0 = off; >0 maps the smallest included source strength
+proportionally and takes priority over ``target_weight``), ``target_weight``,
+``rounding_normalize`` / ``rounding_exclude`` (independent 1/2-decimal
+half-up rounding), and ``exclude_count`` with dynamic exclude rows.  Excluded
+rows stay OUTSIDE the normalized total and are applied separately at
+``Power Loader strength x exclude_lora_N_strength`` (row multiplier default
+1.0; for example a 4-step accelerator can stay at 1.00 while the style stack
+is normalized).  ``mode="blend"`` merges the included rows by relative
+strength and applies the blended LoRA at ``target_weight``.
+
+The same planning helpers are also used by ``LoRA Weight Normalizer ED`` and by
+the XY Sweep/Plot ``apply_normalizer`` switch to map each grid cell.
 
 This module performs no model loading; it turns a pipe stack plus the
 exclude rows into a deterministic apply plan the node executes and the tests
