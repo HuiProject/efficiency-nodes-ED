@@ -37,14 +37,15 @@
       <div class="txt-wrap"><p>(EXIF included)</p></div>
   </div>
 
-- ##### LoRA Weight Normalizer + XY Sweep / XY Plot Demo Workflows (JSON)
+- ##### LoRA Normalizer / Random Selector + XY Sweep / XY Plot Demo Workflows (JSON)
 
-  Two compact, ready-to-load example workflows are bundled in [`workflows/`](workflows/). They use **only ComfyUI core nodes + `efficiency-nodes-ED`** (no other custom-node packs are required) and a small 6-row MOSS LoRA stack as a sample.
+  Three compact, ready-to-load example workflows are bundled in [`workflows/`](workflows/). They use **only ComfyUI core nodes + `efficiency-nodes-ED`** (no other custom-node packs are required) and a small 6-row MOSS LoRA stack as a sample.
 
   | Demo | Workflow file | What it demonstrates |
   |---|---|---|
   | Single X-axis sweep | [`ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json) | `XY Input: LoRA Sweep 💬ED` with `batch_count=4`, `axis=X Model`, `apply_normalizer=true`; only `XY Plot.X` is connected (`Y` left empty). Excluded `figz_style` (row multiplier `0.50`) is swept `0.2→0.8` → cell finals **0.10 / 0.20 / 0.30 / 0.40**. `min_strength_map=0.05` maps included `0.40→0.10` and `0.20→0.05`; `4step` stays `1.00`. |
   | XY n×n grid | [`ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json) | Two Sweep nodes (`X Model` and `Y Model`, each `batch_count=3`, `apply_normalizer=true`) feed `XY Plot.X/Y` → **3×3** grid. `target_weight=2.00` rescales included rows per cell; excluded `4step=1.00` and `figz_style = 0.80 × 0.50 = 0.40` stay outside the sum. `rounding_normalize` / `rounding_exclude` are both 2 decimals. |
+  | Random Selector → Normalizer chain | [`ED_LoRA_Random_Selector_Demo.json`](workflows/ED_LoRA_Random_Selector_Demo.json) | `Power Lora Loader ED.LORA_PIPE → LoRA Random Selector → Normalizer → Context Big → KSampler`: the selector picks 2 of the 5 Normalize LoRAs (`use_normalizer_excludes=true`, `lora_count=2`, `Model1=0.2~0.8`, `Model2=0.3~0.7`, 2 decimals, `random_seed=0`), while Normalizer-excluded `4step` stays fixed (`1.00`); the downstream Normalizer normalizes the random subset to `target_weight=2.00`. Cannot be wired after Normalizer.MODEL because Normalizer has no `LORA_PIPE` output. |
 
   **How to load:** drag a JSON file onto the ComfyUI canvas or copy it into `ComfyUI/user/default/workflows/`, press `Ctrl+F5`, open it from the Workflows list, then Queue. Each run saves both the individual cells and a labeled `XY_PLOT_IMAGE` grid (`XY Plot` → `ksampler_output_image = Plot+Image`).
 
@@ -763,7 +764,7 @@
     <summary><b>LoRA Random Selector 💬ED</b></summary>
   <ul>
     <p></p>
-    - Reads the enabled stack from <code>Power Lora Loader ED.LORA_PIPE</code>, optionally removes rows excluded by <code>LoRA Weight Normalizer ED</code> (so only Normalize LoRAs remain), randomly selects <code>lora_count</code> distinct LoRAs, and assigns each slot a model strength sampled inside <code>Model{i}S~Model{i}E</code>, rounded to integer / 1 / 2 / 3 decimals.<p></p>
+    - Reads the enabled stack from <code>Power Lora Loader ED.LORA_PIPE</code>, optionally treats rows excluded by <code>LoRA Weight Normalizer ED</code> as fixed rows (not randomized; applied at source × multiplier, so only Normalize LoRAs are sampled), randomly selects <code>lora_count</code> distinct LoRAs, and assigns each slot a model strength sampled inside <code>Model{i}S~Model{i}E</code>, rounded to integer / 1 / 2 / 3 decimals.<p></p>
     - <code>random_seed=0</code> re-rolls each run and prints the effective seed in <code>INFO</code>; <code>random_seed&gt;0</code> reproduces the same selection. Outputs <code>MODEL</code>, a new <code>LORA_PIPE</code> carrying the randomly selected subset, and <code>INFO</code>; not a <code>SCRIPT</code>.<p></p>
     - See <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a>.<p></p>
   </ul>

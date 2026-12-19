@@ -5,13 +5,13 @@ import { app } from "../../scripts/app.js";
 // Backend declares: use_normalizer_excludes, lora_count, rounding, random_seed and a
 // wildcard optional section that accepts the dynamic range inputs.  For every
 // slot 1..lora_count the frontend adds two real number widgets:
-//   model_N_s   label "ModelNS"  (default 0.50, range -10..10, step 0.01)
+//   model_N_s   label "ModelNS"  (default 0.20, range -10..10, step 0.01)
 //   model_N_e   label "ModelNE"  (default 1.00, range -10..10, step 0.01)
 // They serialize with the node, are sent in the prompt and are restored after
 // configure() from widgets_values / widgets_values_named (tail layout: pairs of
 // s/e values after the four base widgets).
 const MAX_ROWS = 50;
-const DEFAULT_S = 0.5;
+const DEFAULT_S = 0.2;
 const DEFAULT_E = 1.0;
 const STRENGTH_MIN = -10;
 const STRENGTH_MAX = 10;

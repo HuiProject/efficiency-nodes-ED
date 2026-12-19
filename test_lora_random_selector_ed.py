@@ -25,6 +25,8 @@ class TestEDLoraRandomizer(unittest.TestCase):
         self.assertEqual(RANDOM_ROUNDING_OPTIONS,
                          ("整数", "1位小数点", "2位小数点", "3位小数点"))
         self.assertEqual(DEFAULT_RANDOM_ROUNDING, "2位小数点")
+        self.assertEqual(DEFAULT_RANGE_S, 0.2)
+        self.assertEqual(DEFAULT_RANGE_E, 1.0)
         self.assertEqual(resolve_random_rounding("整数"), (0, "整数"))
         self.assertEqual(resolve_random_rounding("1位小数点"), (1, "1位小数点"))
         self.assertEqual(resolve_random_rounding("2位小数点"), (2, "2位小数点"))
@@ -158,6 +160,37 @@ class TestEDLoraRandomizer(unittest.TestCase):
         self.assertEqual(plan["selected_count"], 4)
         self.assertNotIn("Moss\\style_b.safetensors",
                          [item["name"] for item in plan["selected"]])
+
+    def test_excluded_rows_are_kept_fixed_with_multiplier_and_rounding(self):
+        key_b = normalize_name("Moss\\style_b.safetensors")
+        plan = build_random_selection_plan(
+            self.stack, 1, range_rows=[(1, 0.5, 0.5)],
+            excluded_keys=[key_b],
+            excluded_multipliers={key_b: 0.33},
+            excluded_rounding="保留2位小数点",
+            rounding="2位小数点", seed=1,
+        )
+        self.assertEqual(plan["candidate_count"], 4)
+        self.assertEqual(plan["selected_count"], 1)
+        self.assertEqual(plan["fixed_count"], 1)
+        fixed = plan["fixed"][0]
+        self.assertEqual(fixed["name"], "Moss\\style_b.safetensors")
+        self.assertEqual(fixed["source"], 0.8)
+        self.assertEqual(fixed["multiplier"], 0.33)
+        self.assertEqual(fixed["applied"], 0.26)  # 0.8 * 0.33 = 0.264 -> 0.26
+        # Output pipe keeps the fixed excluded row at its source strength (so a
+        # downstream Normalizer can apply source x multiplier once), while this
+        # node's own MODEL apply_rows use the multiplied/rounded final strength.
+        output_map = {name: strength for name, strength, _clip in plan["output_stack"]}
+        apply_map = {name: strength for name, strength, _clip in plan["apply_rows"]}
+        self.assertEqual(output_map["Moss\\style_b.safetensors"], 0.8)
+        self.assertEqual(apply_map["Moss\\style_b.safetensors"], 0.26)
+        selected_name = plan["selected"][0]["name"]
+        self.assertEqual(output_map[selected_name], 0.5)
+        self.assertEqual(apply_map[selected_name], 0.5)
+        report = format_random_report(plan)
+        self.assertIn("Fixed Excluded LoRAs (kept, not randomized): 1", report)
+        self.assertIn("[fixed] Moss\\style_b.safetensors: 0.800 x 0.33 -> 0.260", report)
 
     def test_all_candidates_excluded_and_empty_stack_are_safe(self):
         plan = build_random_selection_plan(
@@ -312,11 +345,11 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
             self.assertIn(name, report)
             self.assertIn(f"{strength:.1f}", report)
 
-    def test_normalizer_exclude_filter_removes_excluded_loras(self):
+    def test_normalizer_exclude_filter_randomizes_only_normalize_loras(self):
         cls = self.module.LoRARandomSelectorED
         selector = cls()
         applied = []
-        selector._apply_one = lambda model, name, strength: applied.append(name) or "OUT"
+        selector._apply_one = lambda model, name, strength: applied.append((name, strength)) or "OUT"
         prompt = {"1596": {"class_type": "LoRA Weight Normalizer 💬ED", "inputs": {
             "mode": "normalize", "min_strength_map": 0.0, "target_weight": 5.0,
             "rounding_normalize": "关闭", "rounding_exclude": "关闭",
@@ -337,15 +370,25 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
                 model_2_s=0.2, model_2_e=0.2,
                 model_3_s=0.2, model_3_e=0.2,
             )
-        selected_names = [row[0] for row in new_pipe.stack]
-        self.assertNotIn("Moss\\figz_style-Moss.safetensors", selected_names)
-        self.assertEqual(set(selected_names), {
+        # Excluded row is NOT randomized; it stays as a fixed row: source 0.8
+        # in the pipe (for downstream Normalizer) and 0.8 x 0.5 = 0.4 applied here.
+        self.assertEqual(new_pipe.stack[0],
+                         ("Moss\\figz_style-Moss.safetensors", 0.8, 0.0))
+        selected_rows = new_pipe.stack[1:]
+        self.assertEqual({row[0] for row in selected_rows}, {
             "Moss\\cinevivid_mossV1.safetensors",
             "Moss\\realistic_v1.safetensors",
         })
+        self.assertTrue(all(abs(row[1] - 0.2) < 1e-9 for row in selected_rows))
+        applied_map = dict(applied)
+        self.assertAlmostEqual(applied_map["Moss\\figz_style-Moss.safetensors"], 0.4)
+        self.assertAlmostEqual(applied_map["Moss\\cinevivid_mossV1.safetensors"], 0.2)
+        self.assertAlmostEqual(applied_map["Moss\\realistic_v1.safetensors"], 0.2)
         self.assertIn("Normalizer Exclude Filter: on (LoRA Weight Normalizer #1596)", report)
         self.assertIn("Normalizer Excluded LoRAs: 1", report)
         self.assertIn("Filtered By Normalizer Excludes: 1", report)
+        self.assertIn("Fixed Excluded LoRAs (kept, not randomized): 1", report)
+        self.assertIn("[fixed] Moss\\figz_style-Moss.safetensors: 0.800 x 0.50 -> 0.400", report)
 
     def test_normalizer_toggle_off_or_filter_off_keeps_row_eligible(self):
         cls = self.module.LoRARandomSelectorED

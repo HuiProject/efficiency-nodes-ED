@@ -30,14 +30,15 @@
       <div class="txt-wrap"><p>(EXIF 있음)</p></div>
   </div>
 
-- ##### LoRA Weight Normalizer + XY Sweep / XY Plot 데모 워크플로 (JSON)
+- ##### LoRA Weight Normalizer / Random Selector + XY Sweep / XY Plot 데모 워크플로 (JSON)
 
-  [`workflows/`](workflows/) 폴더에 바로 불러올 수 있는 간결한 예제 워크플로 두 개가 포함되어 있습니다. **ComfyUI 코어 노드 + `efficiency-nodes-ED`만** 사용하며(다른 커스텀 노드 팩 불필요), 샘플로 6행짜리 MOSS LoRA 스택을 사용합니다.
+  [`workflows/`](workflows/) 폴더에 바로 불러올 수 있는 간결한 예제 워크플로 세 개가 포함되어 있습니다. **ComfyUI 코어 노드 + `efficiency-nodes-ED`만** 사용하며(다른 커스텀 노드 팩 불필요), 샘플로 6행짜리 MOSS LoRA 스택을 사용합니다.
 
   | 데모 | 워크플로 파일 | 시연 내용 |
   |---|---|---|
   | 단일 X축 스윕 | [`ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json) | `XY Input: LoRA Sweep 💬ED`에 `batch_count=4`, `axis=X Model`, `apply_normalizer=true`; `XY Plot.X`만 연결(`Y`는 비움). 제외된 `figz_style`(행 배율 `0.50`)을 `0.2→0.8`로 스윕 → 셀별 최종값 **0.10 / 0.20 / 0.30 / 0.40**. `min_strength_map=0.05`는 포함된 `0.40→0.10`, `0.20→0.05`로 매핑; `4step`은 `1.00` 유지. |
   | XY n×n 그리드 | [`ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json) | Sweep 노드 두 개(`X Model`, `Y Model`, 각각 `batch_count=3`, `apply_normalizer=true`)가 `XY Plot.X/Y`에 연결 → **3×3** 그리드. `target_weight=2.00`이 셀별로 포함된 LoRA 행을 재조정; 제외된 `4step=1.00`과 `figz_style = 0.80 × 0.50 = 0.40`은 합계에서 제외. `rounding_normalize`/`rounding_exclude` 모두 소수점 2자리. |
+  | Random Selector → Normalizer 체인 | [`ED_LoRA_Random_Selector_Demo.json`](workflows/ED_LoRA_Random_Selector_Demo.json) | `Power Lora Loader ED.LORA_PIPE → LoRA Random Selector → Normalizer → Context Big → KSampler`: Selector가 5개의 Normalize LoRA 중 2개를 무작위 선택(`use_normalizer_excludes=true`, `lora_count=2`, `Model1=0.2~0.8`, `Model2=0.3~0.7`, 소수 2자리, `random_seed=0`), Normalizer가 제외한 `4step`은 고정 유지(`1.00`); 다운스트림 Normalizer가 랜덤 부분집합을 `target_weight=2.00`으로 정규화합니다. Normalizer.MODEL 뒤에는 연결할 수 없음(Normalizer에는 `LORA_PIPE` 출력이 없음). |
 
   **불러오는 방법:** JSON 파일을 ComfyUI 캔버스로 드래그하거나 `ComfyUI/user/default/workflows/`에 복사한 뒤 `Ctrl+F5`로 새로고침하고 워크플로 목록에서 연 다음 큐를 실행하세요. 실행할 때마다 개별 셀 이미지와 라벨이 붙은 `XY_PLOT_IMAGE` 그리드(`XY Plot` → `ksampler_output_image = Plot+Image`)가 저장됩니다.
 
@@ -793,7 +794,7 @@
     <summary><b>LoRA Random Selector 💬ED</b></summary>
   <ul>
     <p></p>
-    - <code>Power Lora Loader ED.LORA_PIPE</code>에서 활성 스택을 읽고, <code>LoRA Weight Normalizer ED</code>의 제외 행을 인식(옵션)해 Normalize LoRA만 남긴 뒤 <code>lora_count</code>개의 서로 다른 LoRA를 무작위로 선택하며, 각 슬롯에 <code>Model{i}S~Model{i}E</code> 범위의 모델 강도를 샘플링해 정수 / 소수 1 / 2 / 3자리로 반올림합니다.<p></p>
+    - <code>Power Lora Loader ED.LORA_PIPE</code>에서 활성 스택을 읽고, <code>LoRA Weight Normalizer ED</code>의 제외 행을 인식(옵션)해 제외 행은 무작위 대상에서 빼고 고정 유지(원래 강도 × 배율)한 뒤 Normalize LoRA만 무작위 선택하며 <code>lora_count</code>개의 서로 다른 LoRA를 무작위로 선택하며, 각 슬롯에 <code>Model{i}S~Model{i}E</code> 범위의 모델 강도를 샘플링해 정수 / 소수 1 / 2 / 3자리로 반올림합니다.<p></p>
     - <code>random_seed=0</code>은 실행마다 새로 무작위(실제 seed를 <code>INFO</code>에 출력), <code>random_seed&gt;0</code>은 재현 가능합니다. <code>MODEL</code>, 무작위 하위 스택을 담은 새 <code>LORA_PIPE</code>, <code>INFO</code>를 출력합니다(<code>SCRIPT</code> 아님).<p></p>
     - <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a> 참고.<p></p>
   </ul>

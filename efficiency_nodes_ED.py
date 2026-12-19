@@ -4232,6 +4232,8 @@ class LoRARandomSelectorED:
             lora_count, kwargs, max_rows=self.MAX_RANDOM_LORAS
         )
         excluded_keys = []
+        excluded_multipliers = {}
+        excluded_rounding = "关闭"
         normalizer_excluded_names = []
         unknown_excludes = []
         normalizer_source = None
@@ -4249,6 +4251,8 @@ class LoRARandomSelectorED:
                     available_loras=getattr(pipe, "available_loras", []),
                 )
                 excluded_keys = list(bound.get("excluded_keys") or [])
+                excluded_multipliers = dict(bound.get("excluded_multipliers") or {})
+                excluded_rounding = bound.get("rounding_exclude", "关闭")
                 normalizer_excluded_names = list(bound.get("excluded_names") or [])
                 unknown_excludes = list(bound.get("unknown_exclude_rows") or [])
                 normalizer_source = bound.get("source_node")
@@ -4265,6 +4269,8 @@ class LoRARandomSelectorED:
         plan = build_random_selection_plan(
             pipe.stack, count, rows,
             excluded_keys=excluded_keys,
+            excluded_multipliers=excluded_multipliers,
+            excluded_rounding=excluded_rounding,
             rounding=rounding,
             seed=random_seed,
             max_rows=self.MAX_RANDOM_LORAS,
@@ -4278,6 +4284,7 @@ class LoRARandomSelectorED:
             f"[ED-CORE] LoRA Random Selector seed={plan['seed']} requested={count} "
             f"candidates={plan['candidate_count']} "
             f"filtered_by_normalizer={len(plan['filtered_excluded_names'])} "
+            f"fixed_excluded={plan.get('fixed_count', 0)} "
             f"normalizer_excludes={bool(use_normalizer_excludes)} "
             f"rounding={plan['rounding']} pipe={pipe.fingerprint}"
         )
@@ -4285,17 +4292,18 @@ class LoRARandomSelectorED:
         print(report)
 
         model_out = base_model
-        for item in plan["selected"]:
-            strength = float(item["strength"])
+        for name, strength, _clip in plan.get("apply_rows", []):
+            strength = float(strength)
             if strength == 0.0:
-                print(f"  [ED-RAND] skip zero-strength row: {item['name']}")
+                print(f"  [ED-RAND] skip zero-strength row: {name}")
                 continue
-            model_out = self._apply_one(model_out, item["name"], strength)
+            model_out = self._apply_one(model_out, name, strength)
 
-        # 新管道只携带本次随机选中的 LoRA 与其随机模型强度；CLIP 未改动故 clip=0。
+        # 新管道：随机选中的行使用随机强度；Normalizer 排除行保留原强度（等待下游
+        # Normalizer 按原强度 × 倍率单独应用）。CLIP 未改动故 clip=0。
         new_stack = [
-            (item["name"], float(item["strength"]), 0.0)
-            for item in plan["selected"]
+            (str(name), float(strength), 0.0)
+            for name, strength, _clip in plan.get("output_stack", [])
         ]
         new_pipe = EDLoraPipe(
             pipe.base_model, pipe.base_clip, model_out, pipe.base_clip, new_stack,
@@ -4305,6 +4313,7 @@ class LoRARandomSelectorED:
             f"[ED-CORE] LoRA Random Selector applied "
             f"selected={[item['name'] for item in plan['selected']]} "
             f"strengths={[item['strength'] for item in plan['selected']]} "
+            f"fixed={[(item['name'], item['applied']) for item in plan.get('fixed', [])]} "
             f"pipe_fingerprint={new_pipe.fingerprint}"
         )
         return (model_out, new_pipe, report)

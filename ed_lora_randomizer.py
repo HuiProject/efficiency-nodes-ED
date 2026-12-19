@@ -10,7 +10,12 @@ Parameters:
   * ``use_normalizer_excludes`` — handled by the node via
     :func:`ed_lora_normalizer.extract_normalizer_config` +
     :func:`ed_lora_normalizer.bind_normalizer_config`; this module just accepts
-    the resolved ``excluded_keys``.
+    the resolved ``excluded_keys`` / ``excluded_multipliers`` / ``excluded_rounding``.
+    Rows matching ``excluded_keys`` are NOT randomized: they stay in the output
+    pipe at their original source strength (so a downstream Normalizer applies
+    them with its own multiplier) and are applied separately at
+    ``source x multiplier`` (optional ``rounding_exclude`` digits) for this
+    node's MODEL output.
   * ``lora_count`` — number of distinct LoRAs to sample (0..50).  When fewer
     candidates exist, all candidates are selected and a warning is recorded.
   * ``model_{i}_s`` / ``model_{i}_e`` — start/end of slot ``i``'s random model
@@ -42,7 +47,7 @@ RANDOM_ROUNDING_OPTIONS = ("整数", "1位小数点", "2位小数点", "3位小�
 DEFAULT_RANDOM_ROUNDING = "2位小数点"
 STRENGTH_MIN = -10.0
 STRENGTH_MAX = 10.0
-DEFAULT_RANGE_S = 0.5
+DEFAULT_RANGE_S = 0.2
 DEFAULT_RANGE_E = 1.0
 DEFAULT_USE_NORMALIZER_EXCLUDES = True
 
@@ -92,6 +97,35 @@ def round_random_strength(value, digits):
     quantum = Decimal(1).scaleb(-digits)
     result = float(Decimal(str(float(value))).quantize(quantum, rounding=ROUND_HALF_UP))
     return 0.0 if result == 0 else result
+
+
+def _resolve_multiplier(value):
+    if value in (None, ""):
+        return 1.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(number):
+        return 1.0
+    return max(0.0, min(10.0, number))
+
+
+def _resolve_exclude_rounding_digits(value):
+    """Normalizer ``rounding_exclude`` label -> digits (None = full precision)."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        number = int(value)
+        return number if number in (0, 1, 2) else None
+    raw = str(value).strip()
+    if raw in ("关闭", "off", "none", "disabled", "0", ""):
+        return None
+    if "1" in raw:
+        return 1
+    if "2" in raw:
+        return 2
+    return None
 
 
 def _range_widget_value(row_values, index, side):
@@ -144,15 +178,20 @@ def _resolve_seed(seed):
 # <4> 生成随机选择计划：候选 = Power Loader 启用栈（去重）减去归一化排除行；
 # 按 seed 抽样 lora_count 个不同 LoRA（保持栈顺序），逐个按槽位范围采样并四舍五入。
 def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
-                               excluded_keys=(), rounding=DEFAULT_RANDOM_ROUNDING,
+                               excluded_keys=(), excluded_multipliers=None,
+                               excluded_rounding="关闭",
+                               rounding=DEFAULT_RANDOM_ROUNDING,
                                seed=0, max_rows=MAX_RANDOM_LORAS):
     """Build a deterministic (for a fixed seed) random LoRA selection plan.
 
     ``stack`` rows are ``(name, model_strength, clip_strength)``.
     ``range_rows`` are ``(slot_index, start, end)``; missing slots fall back to
     ``DEFAULT_RANGE_S ~ DEFAULT_RANGE_E``.  ``excluded_keys`` are normalized
-    LoRA keys (``normalize_name``) removed from the candidate pool when the
-    node enables the LoRA Weight Normalizer exclude filter.
+    LoRA keys (``normalize_name``) excluded from random sampling when the node
+    enables the LoRA Weight Normalizer exclude filter; matching stack rows are
+    kept as fixed rows (applied at ``source x multiplier``, optional
+    ``excluded_rounding`` half-up digits) and stay in ``output_stack`` at their
+    original source strength for a downstream Normalizer.
     """
     digits, rounding_label = resolve_random_rounding(rounding)
     try:
@@ -163,21 +202,44 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
     seed_requested, effective_seed = _resolve_seed(seed)
 
     excluded = {normalize_name(key) for key in (excluded_keys or ())}
+    multiplier_map = {
+        normalize_name(key): _resolve_multiplier(value)
+        for key, value in (excluded_multipliers or {}).items()
+    }
+    exclude_digits = _resolve_exclude_rounding_digits(excluded_rounding)
     candidates = []
     filtered_names = []
     duplicates = []
+    entries = []
+    fixed_meta = {}
     seen = set()
     for row in stack or []:
         name = str(row[0])
+        source = float(row[1])
         key = normalize_name(name)
         if key in seen:
             duplicates.append(name)
             continue
         seen.add(key)
         if key in excluded:
+            multiplier = multiplier_map.get(key, 1.0)
+            raw_applied = source * multiplier
+            if exclude_digits is not None:
+                applied = round_random_strength(raw_applied, exclude_digits)
+            else:
+                applied = 0.0 if raw_applied == 0 else round(raw_applied, 10)
+            fixed_meta[key] = {
+                "name": name,
+                "key": key,
+                "source": source,
+                "multiplier": multiplier,
+                "applied": applied,
+            }
             filtered_names.append(name)
+            entries.append(("fixed", key, name))
             continue
         candidates.append(name)
+        entries.append(("candidate", key, name))
 
     range_map = {}
     for row in range_rows or []:
@@ -219,6 +281,23 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
             "decimals": digits,
         })
 
+    selected_by_key = {normalize_name(item["name"]): item for item in selected}
+    fixed = []
+    output_stack = []
+    apply_rows = []
+    for kind, key, name in entries:
+        if kind == "fixed":
+            info = fixed_meta[key]
+            fixed.append(dict(info))
+            # Downstream Normalizer expects the original source strength on the
+            # pipe so it can apply its own exclude multiplier once.
+            output_stack.append((name, float(info["source"]), 0.0))
+            apply_rows.append((name, float(info["applied"]), 0.0))
+        elif key in selected_by_key:
+            strength = float(selected_by_key[key]["strength"])
+            output_stack.append((name, strength, 0.0))
+            apply_rows.append((name, strength, 0.0))
+
     warnings = []
     total_stack_count = len(candidates) + len(filtered_names)
     if count == 0:
@@ -243,8 +322,12 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
         "candidate_count": len(candidates),
         "candidate_names": list(candidates),
         "filtered_excluded_names": filtered_names,
+        "fixed_count": len(fixed),
+        "fixed": fixed,
         "selected_count": len(selected),
         "selected": selected,
+        "output_stack": output_stack,
+        "apply_rows": apply_rows,
         "warnings": warnings,
     }
 
@@ -304,6 +387,14 @@ def format_random_report(plan):
             )
     else:
         lines.append("Selected: (none - base model pass-through)")
+    fixed = list(plan.get("fixed") or [])
+    if fixed:
+        lines.append(f"Fixed Excluded LoRAs (kept, not randomized): {len(fixed)}")
+        for item in fixed:
+            lines.append(
+                f"  [fixed] {item['name']}: {item['source']:.3f} x "
+                f"{item['multiplier']:.2f} -> {item['applied']:.3f}"
+            )
     unknown = list(plan.get("normalizer_unknown_excludes") or [])
     if unknown:
         lines.append("Ignored unknown normalizer exclude rows: " + ", ".join(unknown))
