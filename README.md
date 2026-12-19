@@ -1,4 +1,4 @@
-**[[한국어]](https://github.com/NyaamZ/efficiency-nodes-ED/blob/main/README_KR.md)**
+**[[中文]](README_ZH.md) | [[한국어]](README_KR.md)**
 
 ✨🍬An extension pack that adds functionality to Efficiency Nodes, enhancing the user experience. The original version can be found at: https://github.com/jags111/efficiency-nodes-comfyui 🍬
 
@@ -834,6 +834,14 @@
     
     If this behavior is unnecessary or if you want to input <code>steps</code> manually, simply mute this node (Ctrl+M) or delete it.
 
+
+　
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0** (see [`LICENSE`](LICENSE)), the same license as the original [efficiency-nodes-comfyui](https://github.com/jags111/efficiency-nodes-comfyui) by jags111.
+
+Optional companion plugins mentioned above (for example Impact Pack, rgthree-comfy, StarNodes, ComfyUI-Custom-Scripts, z-tipo-extension and ComfyUI-SUPIR) are **not bundled** with this repository and remain under their own licenses. The optional `SUPIR 💬ED` adapter only calls a separately installed ComfyUI-SUPIR; ComfyUI-SUPIR is distributed under a non-commercial license — review it before use.
 
 　
 

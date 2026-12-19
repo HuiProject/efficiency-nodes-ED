@@ -1,4 +1,4 @@
-**[[English]](https://github.com/NyaamZ/efficiency-nodes-ED/blob/main/README.md)**
+**[[English]](README.md) | [[中文]](README_ZH.md)**
 
 ✨🍬Efficiency Nodes에 기능을 추가하여 사용자 경험을 향상시키는 확장팩. 오리지널 버전은 https://github.com/jags111/efficiency-nodes-comfyui 에서 확인.🍬
 
@@ -30,12 +30,54 @@
       <div class="txt-wrap"><p>(EXIF 있음)</p></div>
   </div>
 
-- ##### Qwen 워크플로
+- ##### LoRA Weight Normalizer + XY Sweep / XY Plot 데모 워크플로 (JSON)
 
-  <div id="wrap">
-      <div class="img-wrap"><img src="https://raw.githubusercontent.com/NyaamZ/efficiency-nodes-ED/refs/heads/main/workflows/workflow_Qwen.png" alt=""></div>
-      <div class="txt-wrap"><p>(EXIF 있음)</p></div>
-  </div>
+  [`workflows/`](workflows/) 폴더에 바로 불러올 수 있는 간결한 예제 워크플로 두 개가 포함되어 있습니다. **ComfyUI 코어 노드 + `efficiency-nodes-ED`만** 사용하며(다른 커스텀 노드 팩 불필요), 샘플로 6행짜리 MOSS LoRA 스택을 사용합니다.
+
+  | 데모 | 워크플로 파일 | 시연 내용 |
+  |---|---|---|
+  | 단일 X축 스윕 | [`ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json) | `XY Input: LoRA Sweep 💬ED`에 `batch_count=4`, `axis=X Model`, `apply_normalizer=true`; `XY Plot.X`만 연결(`Y`는 비움). 제외된 `figz_style`(행 배율 `0.50`)을 `0.2→0.8`로 스윕 → 셀별 최종값 **0.10 / 0.20 / 0.30 / 0.40**. `min_strength_map=0.05`는 포함된 `0.40→0.10`, `0.20→0.05`로 매핑; `4step`은 `1.00` 유지. |
+  | XY n×n 그리드 | [`ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json) | Sweep 노드 두 개(`X Model`, `Y Model`, 각각 `batch_count=3`, `apply_normalizer=true`)가 `XY Plot.X/Y`에 연결 → **3×3** 그리드. `target_weight=2.00`이 셀별로 포함된 LoRA 행을 재조정; 제외된 `4step=1.00`과 `figz_style = 0.80 × 0.50 = 0.40`은 합계에서 제외. `rounding_normalize`/`rounding_exclude` 모두 소수점 2자리. |
+
+  **불러오는 방법:** JSON 파일을 ComfyUI 캔버스로 드래그하거나 `ComfyUI/user/default/workflows/`에 복사한 뒤 `Ctrl+F5`로 새로고침하고 워크플로 목록에서 연 다음 큐를 실행하세요. 실행할 때마다 개별 셀 이미지와 라벨이 붙은 `XY_PLOT_IMAGE` 그리드(`XY Plot` → `ksampler_output_image = Plot+Image`)가 저장됩니다.
+
+  **데모에서 보여주는 매핑 규칙** (자신의 LoRA 스택에도 동일하게 적용):
+
+  - `LoRA Weight Normalizer ED`는 `Power Lora Loader ED.LORA_PIPE`에서 활성화된 스택을 자동으로 읽으므로 LoRA 이름과 강도를 다시 입력할 필요가 없습니다.
+  - **제외 행** 최종 강도 = `Power Loader 강도 × exclude_lora_N_strength`. 배율은 각 제외 바 오른쪽에 있습니다(기본 `1.00`, 범위 `0–10`, 화살표 스텝 `0.05`; `0`이면 해당 LoRA를 건너뜀). 제외 행은 정규화 합계에 **포함되지 않습니다**.
+  - **`min_strength_map > 0`** (normalize 모드, 파라미터 바 노란색 강조): 포함된 행 중 가장 작은 원본 강도가 `min_strength_map`으로 매핑되고 나머지 포함 행은 비례해서 스케일됩니다: `applied = min_strength_map × source / min_source` (예: `0.20→0.05`, `0.40→0.10`). `target_weight`보다 우선하므로 스케일링 시 `target_weight`는 무시됩니다; 제외 행과 `blend` 비율에는 영향이 없습니다.
+  - **`min_strength_map = 0`** (꺼짐): 포함 행은 `applied = source × target_weight / included_total`로 스케일됩니다.
+  - `rounding_normalize`와 `rounding_exclude`는 각각 독립적으로 적용된 강도를 반올림하여 소수점 1자리 또는 2자리로 맞춥니다. 반올림이 켜지면 적용 합계가 `target_weight` 근처에서 변동합니다(예: `0.128→0.13`, `0.256→0.26`).
+  - Sweep/Plot의 `apply_normalizer=false`는 기존 ED 동작을 유지합니다(XY 셀 내부에서 Normalizer를 우회하고 스윕 대상 강도만 덮어씀). `true`로 설정하면 해당 스위치 바가 노란색으로 변하고 모든 셀에 활성 Normalizer 설정을 적용합니다.
+  - Normalizer의 `INFO` 출력(코어 `PreviewAny`로 표시)에는 개수, 매핑 계수, 반올림 및 정적 Power Loader 스택 요약이 보고됩니다. XY 셀별 매핑은 콘솔에 `[XY-ED-NORM] ... effective stack`로 출력되고 그리드 라벨에 표시됩니다.
+
+  **번들 예제에서 사용하는 모델 파일** (예제 파일명 — 필요하면 로컬 파일로 교체):
+
+  - `models/unet/moss_base_turbo_v1.1_int8_convrot.safetensors`
+  - `models/text_encoders/moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors` (`CLIPLoader`: type `moss_image`, device `cpu`)
+  - `models/vae/flux2-vae.safetensors`
+  - `models/loras/Moss/` 아래 여섯 개 예제 행: `moss_sft_4step_chk60000_rank_64_lora_comfyui`, `figz_style-Moss`, `cinevivid_mossV1`, `cinematic_fantasy_moss_v3`, `realistic_v1`, `3dcharacter-moss`.
+
+  **데모 워크플로에 사용된 플러그인과 노드:**
+
+  | 플러그인 | GitHub | 데모에서 사용하는 노드 |
+  |---|---|---|
+  | ComfyUI (코어) | https://github.com/comfyanonymous/ComfyUI | `UNETLoader`, `CLIPLoader`, `VAELoader`, `CLIPTextEncode`, `ConditioningZeroOut`, `EmptyFlux2LatentImage`, `PreviewAny` |
+  | efficiency-nodes-ED (이 팩) | https://github.com/NyaamZ/efficiency-nodes-ED | `Power Lora Loader 💬ED (LORA_STACK)`, `LoRA Weight Normalizer 💬ED`, `Context Big 💬ED`, `XY Input: LoRA Sweep 💬ED`, `XY Plot`, `KSampler (Efficient) 💬ED` |
+
+  이 두 JSON 워크플로를 열거나 실행하는 데 다른 서드파티 커스텀 노드는 필요하지 않습니다.
+
+  **관련 노드, 참고 자료 및 크레딧 (선택 사항 — 데모에는 필요 없음):**
+
+  | 프로젝트 / 노드 | GitHub | 관계 |
+  |---|---|---|
+  | Efficiency Nodes (오리지널) | https://github.com/jags111/efficiency-nodes-comfyui | 이 ED 팩이 확장하는 원본 Efficiency Nodes 프로젝트(Efficient Loader / KSampler Efficient / XY Plot 개념의 출처). |
+  | StarNodes — Star Dynamic LoRA Weight (`StarLoraWeightNormalizer`) | https://github.com/Starnodes2024/ComfyUI_StarNodes | `LoRA Weight Normalizer ED`의 normalize/blend 가중치 부여 방식의 참고. ED 노드는 스택을 자동으로 읽고 행별 제외 토글 + 강도 배율, `min_strength_map`, 분리된 반올림 및 `INFO`를 추가합니다. |
+  | ComfyUI-LoRA-Optimizer — LoRA AutoTuner / LoRA Optimizer / Merge Selector | https://github.com/ethanfel/ComfyUI-LoRA-Optimizer | 관련 LoRA 스택 옵티마이저 / 오토 튜너; 선택 사항이며 이 데모에서는 **사용하지 않습니다**. 어댑터 검증이 추가 `*.norm.w_norm` 텐서를 포함한 MOSS LoRA를 거부할 수 있습니다. |
+  | rgthree-comfy | https://github.com/rgthree/rgthree-comfy | `RGTHREE_CONTEXT` 소켓 계통 및 선택적 context 유틸리티의 출처; 이 데모의 ED `Context Big 💬ED` 노드는 이 팩에서 제공합니다. |
+  | ComfyUI-Custom-Scripts | https://github.com/pythongosssss/ComfyUI-Custom-Scripts | 선택적 `ShowText`(`pysssss`) 텍스트 미리보기; 데모에서는 대신 코어 `PreviewAny`로 Normalizer `INFO` 출력을 표시합니다. |
+
+  추가 문서: [`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md), [`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md), [`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md), [`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md).
 
 
 
@@ -729,27 +771,62 @@
   <video  src="https://github.com/kijai/ComfyUI-SUPIR/assets/40791699/5cae2a24-d425-462c-b89d-df7dcf01595c"  controls>예시 동영상  </video>
   </ul>
   </details>
+  <details>
+    <summary><b>Power Lora Loader 💬ED (LORA_STACK)</b></summary>
+  <ul>
+    <p></p>
+    - 활성화 토글, 분리된 Model / CLIP 강도와 미리보기를 갖춘 확장 LoRA 스택 로더. <code>CONTEXT</code>, <code>LORA_PIPE</code>, <code>MODEL</code>, <code>CLIP</code>, <code>LORA_STACK</code>을 출력하며, 하위 ED XY 및 Normalizer 노드는 <code>LORA_PIPE</code>에서 불변 스택을 읽습니다.<p></p>
+    - <a href="POWER_LORA_LOADER_ED.md">POWER_LORA_LOADER_ED.md</a> 참고.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>LoRA Weight Normalizer 💬ED</b></summary>
+  <ul>
+    <p></p>
+    - <code>Power Lora Loader ED.LORA_PIPE</code>에서 활성화된 LoRA 스택을 자동으로 읽어 재매핑된 <code>MODEL</code>과 상세한 <code>INFO</code> 텍스트 보고서를 출력합니다. LoRA 행을 중복 입력하지 않고 Star LoRA Weight Normalizer의 <code>normalize</code> / <code>blend</code> 동작을 재현합니다.<p></p>
+    - 파라미터: <code>mode</code> (<code>normalize</code> / <code>blend</code>), <code>min_strength_map</code> (0 = 꺼짐; &gt;0이면 포함된 최소 강도를 비례하여 그 값으로 매핑하며 <code>target_weight</code>보다 우선; 바 노란색 강조), <code>target_weight</code>, <code>rounding_normalize</code>와 <code>rounding_exclude</code> (꺼짐 / 소수 1자리 / 소수 2자리, 독립 설정), 그리고 <code>exclude_count</code>와 동적 제외 행(<code>exclude_lora_N</code> 토글 바 + <code>exclude_lora_N_strength</code> 배율, 기본 <code>1.00</code>).<p></p>
+    - 제외 행은 정규화 합계에서 빠지며 <code>Power Loader 강도 × 행 배율</code>로 적용됩니다(예: <code>0.80 × 0.50 = 0.40</code>). XY Sweep/Plot에서는 <code>apply_normalizer</code> 스위치를 켜면 모든 셀에 이 규칙이 적용됩니다.<p></p>
+    - <a href="LORA_WEIGHT_NORMALIZER_ED.md">LORA_WEIGHT_NORMALIZER_ED.md</a>와 번들된 <a href="workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json">단일 X축</a> / <a href="workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json">n×n 그리드</a> 데모 JSON 참고.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>XY Input: LoRA Sweep 💬ED / XY Input: LoRA Plot</b></summary>
+  <ul>
+    <p></p>
+    - <code>XY Input: LoRA Sweep 💬ED</code>: <code>Power Lora Loader ED.LORA_PIPE</code>에서 가져오는 불변 스택 기반 LoRA 스윕. <code>batch_count</code>(셀 수), <code>axis</code>(<code>X Model</code>, <code>X Clip</code>, <code>Y Model</code>, <code>Y Clip</code>, <code>X Model and Clip</code>, <code>Y Model and Clip</code>), Model/Clip Start–End 범위가 있는 동적 스캔 행, <code>apply_normalizer</code> 불리언 스위치(기본 <code>false</code>; true이면 노란색으로 강조되고 셀별로 Normalizer 매핑 적용)를 지원합니다.<p></p>
+    - <code>XY Input: LoRA Plot</code>: 동일한 <code>apply_normalizer</code> 스위치가 있는 레거시 스택 후 오버레이 컴포저; 활성화하면 이미 적용된 모델 위에 복사본을 다시 쌓지 않고 원본 기본 모델 + 전체 스택으로 셀을 재구성하여 Normalizer 매핑을 실행합니다.<p></p>
+    - 단일 X축 배치는 Sweep 노드 하나를 <code>XY Plot.X</code>에 연결하고, n×n 그리드는 Sweep 노드 두 개(X와 Y)를 <code>XY Plot.X/Y</code>에 연결합니다; <code>XY Plot.SCRIPT</code>를 <code>KSampler (Efficient) 💬ED.script</code>에 연결하세요. <a href="XY_LORA_SWEEP_ED.md">XY_LORA_SWEEP_ED.md</a>와 <a href="XY_LORA_PLOT_ED.md">XY_LORA_PLOT_ED.md</a> 참고.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>XY Plot (ED)</b></summary>
+  <ul>
+    <p></p>
+    - ED 자체 XY 스크립트 컴포저: <code>X</code> / <code>Y</code> 축을 <code>grid_spacing</code>, <code>XY_flip</code>, <code>Y_label_orientation</code>, <code>cache_models</code>, <code>ksampler_output_image</code>(<code>Images</code> / <code>Plot</code> / <code>Plot+Image</code>)와 결합합니다. <code>KSampler (Efficient) 💬ED</code>용 <code>SCRIPT</code>를 출력합니다.<p></p>
+    - 연결된 Sweep/Plot 축에 <code>apply_normalizer=true</code>가 설정되면 <code>KSampler (Efficient) 💬ED</code>가 셀별 노멀라이저 계획(<code>[XY-ED-NORM] ... effective stack</code>)을 출력하고 <code>XY_PLOT_IMAGE</code>를 통해 라벨이 붙은 그리드를 반환합니다.<p></p>
+  </ul>
+  </details>
 
 　
 
 ## **설치:**
-1. 매니저 > 커스텀 노드 매니저 > 검색에서 다음을 설치
+1. 매니저 > 커스텀 노드 매니저 > 검색에서 다음을 설치:
 
-   [**ComfyUI Impact Pack**](https://github.com/ltdrdata/ComfyUI-Impact-Pack)
+   [**ComfyUI Impact Pack**](https://github.com/ltdrdata/ComfyUI-Impact-Pack)  (선택)
 
-   [**ComfyUI Impact Subpack**](https://github.com/ltdrdata/ComfyUI-Impact-Subpack)
+   [**ComfyUI Impact Subpack**](https://github.com/ltdrdata/ComfyUI-Impact-Subpack)  (선택)
 
-   [**ComfyUI-Custom-Scripts**](https://github.com/pythongosssss/ComfyUI-Custom-Scripts)
+   [**ComfyUI-Custom-Scripts**](https://github.com/pythongosssss/ComfyUI-Custom-Scripts)  (선택)
 
-   [**ComfyUI_UltimateSDUpscale**](https://github.com/ssitu/ComfyUI_UltimateSDUpscale)
+   [**ComfyUI_UltimateSDUpscale**](https://github.com/ssitu/ComfyUI_UltimateSDUpscale)  (선택)
 
-   [**rgthree-comfy**](https://github.com/rgthree/rgthree-comfy)                     (반드시 필요!)
+   [**rgthree-comfy**](https://github.com/rgthree/rgthree-comfy)  (호환 어댑터 전용, 선택)
 
-   [**efficiency-nodes-comfyui**](https://github.com/jags111/efficiency-nodes-comfyui)  (반드시 필요!)
+   [**efficiency-nodes-comfyui**](https://github.com/jags111/efficiency-nodes-comfyui)  (구버전 워크플로 호환 전용, 선택)
 
    [**efficiency-nodes-ED**](https://github.com/NyaamZ/efficiency-nodes-ED)  (본체)
 
-   [**ComfyUI-ImageGallery-ED**](https://github.com/NyaamZ/ComfyUI-ImageGallery-ED)  (같이 써야 편리)
+   [**ComfyUI-ImageGallery-ED**](https://github.com/NyaamZ/ComfyUI-ImageGallery-ED)  (같이 쓰면 편리)
 
    [**ComfyUI_BiRefNet_ll**](https://github.com/lldacing/ComfyUI_BiRefNet_ll)  (선택)
 
@@ -758,20 +835,12 @@
    [**A8R8 ComfyUI Nodes**](https://github.com/ramyma/A8R8_ComfyUI_nodes)  (선택)
 
 
-2. 설치 후 > 리스타트 > Update All > 리스타트 >
-   <code>ComfyUI\custom_nodes\efficiency-nodes-ED\start.bat</code>실행
+2. 설치 후 > 리스타트 >
+   <code>ComfyUI\custom_nodes\efficiency-nodes-ED\start.bat</code> 실행
 
 　
 
 ## ***에러 발생시 해결법***
-대부분 뭐가 없으면 나오는 문제. 그리고 아래 나오는 에러들은 커스텀 노드에서만 발생하는게 아니라,바닐라 ComfyUI 에서도 똑같이 발생하는 에러임.
-
-- Load Image 💬ED 에서 발생하는 에러 - 거기다 아무 이미지나 넣어주면 된다. (처음에 한번만 넣으면 됨.)
-- Efficient Loader 💬ED - 표시창에는 써져있지만 모델이나 VAE가 실제로 없을 때 에러가 뜬다. 
-- LoRA Stacker 💬ED - 표시창에는 써져있지만 로라나 임베딩이 실제로 없을 때 에러. 리프레시 누르고 로라를 설정해주면 해결.
-- FaceDetailer 💬ED - 표시창에는 써져있지만 모델이 없을때 에러가 뜬다. 모델을 다운, 리프레시 누르고 설정해주면 해결.
-- Ultimate SD Upscale 💬ED - 표시창에는 써져있지만 모델이 없을 때 에러가 뜬다. 모델을 다운, 리프레시 누르고 설정해주면 해결.
-  (bbox, sam, upscaler 모델 다운은 매니저 > 모델 메니저 >검색 창에 검색)
 
 - FaceDetailer 💬ED, Ultimate SD Upscale 💬ED의 steps가 멋대로 고정되는 문제는 이 노드(Int Holder 💬ED) 때문임.
 
@@ -783,6 +852,14 @@
     
     불필요하거나 직접 <code>steps</code>를 입력하려면, 이 노드를 뮤트(Ctrl+M)하거나 또는 삭제하고, Ctx 노드의 <code>steps</code>와 KsamplerED의 <code>steps_int</code>의 연결을 끊으면 됨
 
+
+　
+
+## 라이선스
+
+이 프로젝트는 원본 [efficiency-nodes-comfyui](https://github.com/jags111/efficiency-nodes-comfyui)(jags111)와 동일한 **GNU General Public License v3.0**( [`LICENSE`](LICENSE) 참조)으로 배포됩니다.
+
+위에 언급된 선택적 동반 플러그인(예: Impact Pack, rgthree-comfy, StarNodes, ComfyUI-Custom-Scripts, z-tipo-extension, ComfyUI-SUPIR)은 이 저장소에 **함께 포함되지 않으며** 각자의 라이선스를 유지합니다. 선택적 `SUPIR 💬ED` 어댑터는 별도로 설치한 ComfyUI-SUPIR를 호출할 뿐이며, ComfyUI-SUPIR는 비상업적 라이선스로 배포되므로 사용 전에 해당 조건을 확인하세요.
 
 　
 
