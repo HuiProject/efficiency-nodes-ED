@@ -4157,6 +4157,13 @@ class LoRARandomSelectorED:
                                "开启时仅从 Normalize 的 LoRA（Power Loader 启用行减去排除行）中随机；"
                                "关闭时从 Power Loader 所有启用行中随机。",
                 }),
+                "remove_unselected_loras": ("BOOLEAN", {
+                    "default": False,
+                    "tooltip": "默认 false：保留所有未抽中的 LoRA（抽中行随机强度，其余行保持基线强度）。"
+                               "true：删除未抽中的 LoRA，仅保留随机抽中的行 + 所连 LoRA Weight Normalizer "
+                               "当前启用的排除行（exclude_lora_N_toggle 关闭的行不算排除，未抽中会被删除）；"
+                               "未连接 Normalizer 时只保留随机抽中的行。",
+                }),
                 "lora_count": ("INT", {
                     "default": 1, "min": 0, "max": cls.MAX_RANDOM_LORAS, "step": 1,
                     "tooltip": "随机选择的 LoRA 数量（0–50）；候选不足时全部选中并给出 warning。"
@@ -4210,7 +4217,48 @@ class LoRARandomSelectorED:
         model_out, _ = nodes.LoraLoader().load_lora(model, None, name, strength_model, 0.0)
         return model_out
 
+    @staticmethod
+    def _connected_normalizer_id(prompt, my_unique_id):
+        """Return the connected Normalizer node id, or None.
+
+        A Normalizer is considered connected when its ``lora_pipe`` input comes
+        from the same upstream node as this selector's ``lora_pipe`` input.
+        When the selector node is not present in the prompt (direct helper
+        calls), the caller may fall back to the highest-id Normalizer.
+        """
+        if not isinstance(prompt, dict) or my_unique_id is None:
+            return None
+        own = prompt.get(str(my_unique_id))
+        if not isinstance(own, dict):
+            return None
+        own_pipe = (own.get("inputs") or {}).get("lora_pipe")
+        if not (isinstance(own_pipe, (list, tuple)) and own_pipe):
+            return None
+        origin = str(own_pipe[0])
+        matches = []
+        for node_id, node in prompt.items():
+            if not isinstance(node, dict):
+                continue
+            if str(node.get("class_type", "")) != "LoRA Weight Normalizer 💬ED":
+                continue
+            node_pipe = (node.get("inputs") or {}).get("lora_pipe")
+            if (isinstance(node_pipe, (list, tuple)) and node_pipe
+                    and str(node_pipe[0]) == origin):
+                matches.append(str(node_id))
+        if not matches:
+            return None
+
+        def _sort_key(item):
+            try:
+                return (0, int(item))
+            except (TypeError, ValueError):
+                return (1, item)
+
+        matches.sort(key=_sort_key)
+        return matches[-1]
+
     def select_random(self, lora_pipe, use_normalizer_excludes=DEFAULT_USE_NORMALIZER_EXCLUDES,
+                      remove_unselected_loras=False,
                       lora_count=1, rounding=DEFAULT_RANDOM_ROUNDING, random_seed=0,
                       prompt=None, my_unique_id=None, **kwargs):
         original_pipe = lora_pipe
@@ -4231,60 +4279,118 @@ class LoRARandomSelectorED:
         count, rows = parse_random_range_rows(
             lora_count, kwargs, max_rows=self.MAX_RANDOM_LORAS
         )
+
+        # 连接同一 Power Loader 管道的 LoRA Weight Normalizer 提供两类信息：
+        # 1) 未被随机覆盖的其他 LoRA 的基线强度（Normalize 有效强度 / 排除行倍率）；
+        # 2) use_normalizer_excludes=True 时的随机候选排除表。
+        connected_id = self._connected_normalizer_id(prompt, my_unique_id)
+        if connected_id is not None:
+            cfg = extract_normalizer_config(prompt, source_node=connected_id)
+        elif my_unique_id is None:
+            # 直接调用（单元测试 / 脚本）未提供选择器节点 id 时的兼容回退。
+            cfg = extract_normalizer_config(prompt)
+        else:
+            cfg = None
+
         excluded_keys = []
         excluded_multipliers = {}
         excluded_rounding = "关闭"
         normalizer_excluded_names = []
         unknown_excludes = []
         normalizer_source = None
-        if use_normalizer_excludes:
-            cfg = extract_normalizer_config(prompt)
-            if cfg is None:
+        baseline_strengths = {}
+        baseline_source = "Power Loader ED (source strengths)"
+
+        if cfg is None:
+            if use_normalizer_excludes:
                 print(
                     "[ED-CORE] LoRA Random Selector use_normalizer_excludes=True but no "
-                    "LoRA Weight Normalizer 💬ED node in prompt; using all Power Loader enabled LoRAs"
+                    "connected LoRA Weight Normalizer 💬ED node found; all Power Loader "
+                    "enabled LoRAs are eligible and keep source strengths"
+                )
+        else:
+            bound = bind_normalizer_config(
+                cfg,
+                stack=pipe.stack,
+                available_loras=getattr(pipe, "available_loras", []),
+            )
+            excluded_keys = list(bound.get("excluded_keys") or [])
+            excluded_multipliers = dict(bound.get("excluded_multipliers") or {})
+            excluded_rounding = bound.get("rounding_exclude", "关闭")
+            normalizer_excluded_names = list(bound.get("excluded_names") or [])
+            unknown_excludes = list(bound.get("unknown_exclude_rows") or [])
+            normalizer_source = bound.get("source_node")
+            nplan = build_cell_normalizer_plan(pipe.stack, bound)
+            if nplan.get("mode") == "normalize":
+                baseline_strengths = {
+                    normalize_name(item["name"]): float(item["applied"])
+                    for item in nplan.get("items", [])
+                }
+                baseline_source = (
+                    f"LoRA Weight Normalizer #{normalizer_source} "
+                    "(normalize applied strengths)"
                 )
             else:
-                bound = bind_normalizer_config(
-                    cfg,
-                    stack=pipe.stack,
-                    available_loras=getattr(pipe, "available_loras", []),
+                # blend 会把未排除行合并成一个 LoRA，没有逐行强度可保留；
+                # 这里只保留排除行的 source x multiplier，其余行沿用 Power Loader 原强度。
+                baseline_strengths = {
+                    normalize_name(item["name"]): float(item["applied"])
+                    for item in nplan.get("items", [])
+                    if item.get("excluded")
+                }
+                baseline_source = (
+                    f"LoRA Weight Normalizer #{normalizer_source} "
+                    "(blend: fixed excluded rows; other rows Power Loader source strengths)"
                 )
-                excluded_keys = list(bound.get("excluded_keys") or [])
-                excluded_multipliers = dict(bound.get("excluded_multipliers") or {})
-                excluded_rounding = bound.get("rounding_exclude", "关闭")
-                normalizer_excluded_names = list(bound.get("excluded_names") or [])
-                unknown_excludes = list(bound.get("unknown_exclude_rows") or [])
-                normalizer_source = bound.get("source_node")
+                print(
+                    "[ED-CORE] LoRA Random Selector connected Normalizer is in blend mode; "
+                    "non-excluded rows keep Power Loader source strengths"
+                )
+            if use_normalizer_excludes:
                 print(
                     f"[ED-CORE] LoRA Random Selector normalizer_excludes=True "
-                    f"source=#{normalizer_source} excluded={normalizer_excluded_names}"
+                    f"connected_normalizer=#{normalizer_source} "
+                    f"excluded={normalizer_excluded_names}"
                 )
-                if unknown_excludes:
-                    print(
-                        "[ED-CORE] LoRA Random Selector unknown normalizer exclude rows ignored: "
-                        f"{unknown_excludes}"
-                    )
+            else:
+                print(
+                    f"[ED-CORE] LoRA Random Selector normalizer_excludes=False "
+                    f"(all enabled LoRAs eligible); baseline={baseline_source}"
+                )
+            if unknown_excludes:
+                print(
+                    "[ED-CORE] LoRA Random Selector unknown normalizer exclude rows ignored: "
+                    f"{unknown_excludes}"
+                )
 
+        candidate_excluded_keys = excluded_keys if use_normalizer_excludes else []
         plan = build_random_selection_plan(
             pipe.stack, count, rows,
-            excluded_keys=excluded_keys,
+            excluded_keys=candidate_excluded_keys,
             excluded_multipliers=excluded_multipliers,
             excluded_rounding=excluded_rounding,
+            baseline_strengths=baseline_strengths,
+            fixed_excluded_keys=excluded_keys,
+            remove_unselected=bool(remove_unselected_loras),
             rounding=rounding,
             seed=random_seed,
             max_rows=self.MAX_RANDOM_LORAS,
         )
         plan["normalizer_excludes_enabled"] = bool(use_normalizer_excludes)
         plan["normalizer_source"] = normalizer_source
-        plan["normalizer_excluded_names"] = normalizer_excluded_names
+        plan["normalizer_excluded_names"] = list(normalizer_excluded_names)
         plan["normalizer_unknown_excludes"] = unknown_excludes
+        plan["baseline_source"] = baseline_source
 
         print(
             f"[ED-CORE] LoRA Random Selector seed={plan['seed']} requested={count} "
             f"candidates={plan['candidate_count']} "
             f"filtered_by_normalizer={len(plan['filtered_excluded_names'])} "
+            f"preserved_other={plan.get('preserved_count', 0)} "
             f"fixed_excluded={plan.get('fixed_count', 0)} "
+            f"removed={plan.get('removed_count', 0)} "
+            f"remove_unselected={bool(remove_unselected_loras)} "
+            f"baseline={baseline_source} "
             f"normalizer_excludes={bool(use_normalizer_excludes)} "
             f"rounding={plan['rounding']} pipe={pipe.fingerprint}"
         )
@@ -4299,8 +4405,8 @@ class LoRARandomSelectorED:
                 continue
             model_out = self._apply_one(model_out, name, strength)
 
-        # 新管道：随机选中的行使用随机强度；Normalizer 排除行保留原强度（等待下游
-        # Normalizer 按原强度 × 倍率单独应用）。CLIP 未改动故 clip=0。
+        # 新管道保留全部启用行（选中行随机强度 + 其他行基线强度），保持原栈顺序；
+        # CLIP 未改动故 clip=0。
         new_stack = [
             (str(name), float(strength), 0.0)
             for name, strength, _clip in plan.get("output_stack", [])
@@ -4313,8 +4419,10 @@ class LoRARandomSelectorED:
             f"[ED-CORE] LoRA Random Selector applied "
             f"selected={[item['name'] for item in plan['selected']]} "
             f"strengths={[item['strength'] for item in plan['selected']]} "
+            f"preserved_other={plan.get('preserved_count', 0)} "
             f"fixed={[(item['name'], item['applied']) for item in plan.get('fixed', [])]} "
-            f"pipe_fingerprint={new_pipe.fingerprint}"
+            f"removed={[item['name'] for item in plan.get('removed', [])]} "
+            f"kept_stack={len(new_stack)} pipe_fingerprint={new_pipe.fingerprint}"
         )
         return (model_out, new_pipe, report)
 

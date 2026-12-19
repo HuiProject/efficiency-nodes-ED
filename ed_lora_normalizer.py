@@ -377,11 +377,12 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
 
 # <3b> XY Sweep / LoRA Plot 的 apply_normalizer 开关：从执行 prompt 里读取
 # LoRA Weight Normalizer ED 节点的设置，并按每个单元格的栈生成映射计划。
-def extract_normalizer_config(prompt, class_type=NORMALIZER_CLASS_TYPE):
+def extract_normalizer_config(prompt, class_type=NORMALIZER_CLASS_TYPE, source_node=None):
     """Extract the active LoRA Weight Normalizer settings from a prompt dict.
 
-    Returns ``None`` when no normalizer node is present.  The returned dict is
-    not yet bound to a stack; call :func:`bind_normalizer_config` with the
+    Returns ``None`` when no normalizer node is present (or when ``source_node``
+    is supplied and that node is not a matching normalizer).  The returned dict
+    is not yet bound to a stack; call :func:`bind_normalizer_config` with the
     pipe stack / available LoRAs to resolve the exclude rows.
     """
     if not isinstance(prompt, dict):
@@ -399,6 +400,10 @@ def extract_normalizer_config(prompt, class_type=NORMALIZER_CLASS_TYPE):
         except (TypeError, ValueError):
             return (0, item[0])
 
+    if source_node is not None:
+        matches = [item for item in matches if str(item[0]) == str(source_node)]
+        if not matches:
+            return None
     matches.sort(key=_node_sort_key)
     if not matches:
         return None

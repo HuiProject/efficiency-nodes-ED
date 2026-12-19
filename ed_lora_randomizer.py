@@ -1,32 +1,33 @@
 """ED LoRA Random Selector — pure planning helpers.
 
-Reads the enabled LoRA stack carried by a ``Power Lora Loader 💬ED`` pipe,
-optionally removes rows that the workflow's ``LoRA Weight Normalizer 💬ED``
-node lists as enabled exclude rows (so only the Normalize LoRAs remain), then
-selects N distinct LoRAs and assigns each selected slot a random model strength
-inside its own ``Model{slot}S ~ Model{slot}E`` range.
+Reads the enabled LoRA stack carried by a ``Power Lora Loader 💬ED`` pipe and
+randomly overrides the model strength of ``lora_count`` chosen LoRAs.  Every
+other stack row is **preserved** with its baseline strength:
 
-Parameters:
-  * ``use_normalizer_excludes`` — handled by the node via
-    :func:`ed_lora_normalizer.extract_normalizer_config` +
-    :func:`ed_lora_normalizer.bind_normalizer_config`; this module just accepts
-    the resolved ``excluded_keys`` / ``excluded_multipliers`` / ``excluded_rounding``.
-    Rows matching ``excluded_keys`` are NOT randomized: they stay in the output
-    pipe at their original source strength (so a downstream Normalizer applies
-    them with its own multiplier) and are applied separately at
-    ``source x multiplier`` (optional ``rounding_exclude`` digits) for this
-    node's MODEL output.
-  * ``lora_count`` — number of distinct LoRAs to sample (0..50).  When fewer
-    candidates exist, all candidates are selected and a warning is recorded.
-  * ``model_{i}_s`` / ``model_{i}_e`` — start/end of slot ``i``'s random model
-    strength range (clamped to -10..10, reversed endpoints are swapped).
-  * ``rounding`` — ``整数`` (0 decimals), ``1位小数点``, ``2位小数点`` or
-    ``3位小数点``; sampled strengths are rounded half-up (四舍五入).
-  * ``seed`` — 0 means a fresh random seed per execution (recorded in the plan
-    and INFO so a run can be reproduced); >0 is a fixed deterministic seed.
+  * when a connected ``LoRA Weight Normalizer 💬ED`` provides a normalize-mode
+    baseline plan, non-selected rows keep the Normalizer's effective applied
+    strengths (included rows: normalized/rounded; excluded rows:
+    ``source x exclude multiplier`` rounded by ``rounding_exclude``);
+  * otherwise (no connected Normalizer, or blend mode's included rows) rows
+    keep the raw Power Loader source strengths.
 
-This module performs no model loading; the node applies the plan to the base
-model and tests assert on the plan/report.
+``use_normalizer_excludes`` only controls the random candidate pool:
+
+  * enabled (default): candidates are the Power Loader enabled rows minus the
+    Normalizer's active exclude rows (only Normalize LoRAs are randomized);
+    excluded rows are still preserved with their baseline strength;
+  * disabled: candidates are all enabled Power Loader rows.
+
+Each selected slot ``i`` draws a uniform model strength from its own
+``model_{i}_s ~ model_{i}_e`` range (clamped to -10..10, reversed endpoints are
+swapped) and rounds half-up to ``整数`` / ``1位小数点`` / ``2位小数点`` /
+``3位小数点``.  ``seed=0`` picks a fresh seed per execution and records it in
+the plan/INFO; ``seed>0`` reproduces the same selection.
+
+The output stack keeps every unique enabled stack row in original Power Loader
+order, with selected rows at their random strength and all other rows at their
+baseline strength.  This module performs no model loading; the node applies the
+plan and tests assert on the plan/report.
 """
 
 from __future__ import annotations
@@ -143,7 +144,7 @@ def _range_widget_value(row_values, index, side):
     return None
 
 
-# <3> 按 lora_count 读取 Model{i}S / Model{i}E；缺省行使用默认范围。
+# <3> 按 lora_count 读取 Model{i}S / Model{i}E；缺省行使用默认范围（0.2 ~ 1.0）。
 def parse_range_rows(lora_count, row_values, max_rows=MAX_RANDOM_LORAS):
     """Return ``(clamped_count, [(index, start, end), ...])``."""
     try:
@@ -175,23 +176,49 @@ def _resolve_seed(seed):
     return requested, (secrets.randbits(31) or 1)
 
 
-# <4> 生成随机选择计划：候选 = Power Loader 启用栈（去重）减去归一化排除行；
-# 按 seed 抽样 lora_count 个不同 LoRA（保持栈顺序），逐个按槽位范围采样并四舍五入。
+def _baseline_value(baseline_strengths, key, fallback):
+    if baseline_strengths:
+        value = baseline_strengths.get(key)
+        if value is not None:
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                number = None
+            if number is not None and math.isfinite(number):
+                return number
+    return float(fallback)
+
+
+# <4> 生成随机覆盖计划：候选池按 excluded_keys 过滤（开启 Normalizer 排除过滤时）；
+# 未选中的行全部保留 baseline（Normalizer 有效强度或 Power Loader 原强度），
+# 选中行按各自槽位 Model{i}S~E 采样并四舍五入；所有输出行保持原栈顺序。
 def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
                                excluded_keys=(), excluded_multipliers=None,
-                               excluded_rounding="关闭",
+                               excluded_rounding="关闭", baseline_strengths=None,
+                               fixed_excluded_keys=None, remove_unselected=False,
                                rounding=DEFAULT_RANDOM_ROUNDING,
                                seed=0, max_rows=MAX_RANDOM_LORAS):
-    """Build a deterministic (for a fixed seed) random LoRA selection plan.
+    """Build a deterministic (for a fixed seed) random strength-override plan.
 
     ``stack`` rows are ``(name, model_strength, clip_strength)``.
     ``range_rows`` are ``(slot_index, start, end)``; missing slots fall back to
-    ``DEFAULT_RANGE_S ~ DEFAULT_RANGE_E``.  ``excluded_keys`` are normalized
-    LoRA keys (``normalize_name``) excluded from random sampling when the node
-    enables the LoRA Weight Normalizer exclude filter; matching stack rows are
-    kept as fixed rows (applied at ``source x multiplier``, optional
-    ``excluded_rounding`` half-up digits) and stay in ``output_stack`` at their
-    original source strength for a downstream Normalizer.
+    ``DEFAULT_RANGE_S ~ DEFAULT_RANGE_E``.
+    ``excluded_keys`` are normalized LoRA keys removed from the *random
+    candidate pool* (they are still preserved in the output at baseline).
+    ``baseline_strengths`` maps normalized keys to effective strengths for
+    non-selected rows (typically the connected Normalizer's applied plan); rows
+    missing from it keep their source strength.  For excluded/fixed rows
+    without an explicit baseline, ``source x multiplier`` (rounded by
+    ``excluded_rounding``) is used as their baseline.
+
+    ``fixed_excluded_keys`` are the connected Normalizer's **active** exclude
+    rows (toggle-on only); they default to ``excluded_keys``.  Unselected rows
+    in this set are kept as fixed rows even when the candidate filter is off.
+
+    ``remove_unselected=True`` deletes unselected rows from the output except
+    active Normalizer-excluded rows (``fixed_excluded_keys``).  Rows whose
+    exclude toggle is off are not in that set and can be removed unless
+    randomly selected.  With the default False every row is preserved.
     """
     digits, rounding_label = resolve_random_rounding(rounding)
     try:
@@ -201,16 +228,25 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
     count = max(0, min(count, int(max_rows)))
     seed_requested, effective_seed = _resolve_seed(seed)
 
-    excluded = {normalize_name(key) for key in (excluded_keys or ())}
+    candidate_excluded = {normalize_name(key) for key in (excluded_keys or ())}
+    fixed_excluded = (
+        candidate_excluded if fixed_excluded_keys is None
+        else {normalize_name(key) for key in (fixed_excluded_keys or ())}
+    )
     multiplier_map = {
         normalize_name(key): _resolve_multiplier(value)
         for key, value in (excluded_multipliers or {}).items()
     }
+    baseline_map = {
+        normalize_name(key): value
+        for key, value in (baseline_strengths or {}).items()
+    }
     exclude_digits = _resolve_exclude_rounding_digits(excluded_rounding)
+
+    entries = []
     candidates = []
     filtered_names = []
     duplicates = []
-    entries = []
     fixed_meta = {}
     seen = set()
     for row in stack or []:
@@ -221,13 +257,18 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
             duplicates.append(name)
             continue
         seen.add(key)
-        if key in excluded:
+        is_fixed = key in fixed_excluded
+        is_candidate = key not in candidate_excluded
+        if is_fixed:
             multiplier = multiplier_map.get(key, 1.0)
-            raw_applied = source * multiplier
-            if exclude_digits is not None:
-                applied = round_random_strength(raw_applied, exclude_digits)
+            if key in baseline_map:
+                applied = _baseline_value(baseline_map, key, source)
             else:
-                applied = 0.0 if raw_applied == 0 else round(raw_applied, 10)
+                raw_applied = source * multiplier
+                if exclude_digits is not None:
+                    applied = round_random_strength(raw_applied, exclude_digits)
+                else:
+                    applied = 0.0 if raw_applied == 0 else round(raw_applied, 10)
             fixed_meta[key] = {
                 "name": name,
                 "key": key,
@@ -235,11 +276,21 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
                 "multiplier": multiplier,
                 "applied": applied,
             }
+            baseline = applied
+        else:
+            baseline = _baseline_value(baseline_map, key, source)
+        if is_candidate:
+            candidates.append(name)
+        else:
             filtered_names.append(name)
-            entries.append(("fixed", key, name))
-            continue
-        candidates.append(name)
-        entries.append(("candidate", key, name))
+        entries.append({
+            "kind": "candidate" if is_candidate else "filtered",
+            "key": key,
+            "name": name,
+            "source": source,
+            "baseline": baseline,
+            "fixed_candidate": is_fixed,
+        })
 
     range_map = {}
     for row in range_rows or []:
@@ -282,32 +333,72 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
         })
 
     selected_by_key = {normalize_name(item["name"]): item for item in selected}
-    fixed = []
     output_stack = []
     apply_rows = []
-    for kind, key, name in entries:
-        if kind == "fixed":
+    rows = []
+    preserved = []
+    fixed = []
+    removed = []
+    remove_unselected = bool(remove_unselected)
+    for entry in entries:
+        key = entry["key"]
+        name = entry["name"]
+        source = entry["source"]
+        baseline_strength = float(entry["baseline"])
+        if key in selected_by_key:
+            item = selected_by_key[key]
+            strength = float(item["strength"])
+            kind = "selected"
+        elif entry["fixed_candidate"]:
             info = fixed_meta[key]
+            strength = float(info["applied"])
             fixed.append(dict(info))
-            # Downstream Normalizer expects the original source strength on the
-            # pipe so it can apply its own exclude multiplier once.
-            output_stack.append((name, float(info["source"]), 0.0))
-            apply_rows.append((name, float(info["applied"]), 0.0))
-        elif key in selected_by_key:
-            strength = float(selected_by_key[key]["strength"])
-            output_stack.append((name, strength, 0.0))
-            apply_rows.append((name, strength, 0.0))
+            kind = "fixed"
+        else:
+            strength = baseline_strength
+            kind = "preserved"
+            if remove_unselected:
+                removed.append({
+                    "name": name,
+                    "key": key,
+                    "source": source,
+                    "strength": strength,
+                })
+                continue
+            preserved.append({
+                "name": name,
+                "key": key,
+                "source": source,
+                "strength": strength,
+            })
+        rows.append({
+            "name": name,
+            "key": key,
+            "source": source,
+            "baseline": baseline_strength,
+            "strength": strength,
+            "kind": kind,
+        })
+        output_stack.append((name, strength, 0.0))
+        apply_rows.append((name, strength, 0.0))
 
     warnings = []
-    total_stack_count = len(candidates) + len(filtered_names)
-    if count == 0:
-        warnings.append("lora_count is 0: no LoRA selected (base model pass-through)")
-    elif not candidates:
-        warnings.append("no candidate LoRAs available after filtering")
+    total_stack_count = len(entries)
+    if count == 0 and total_stack_count:
+        extra = (
+            "all non-fixed rows removed"
+            if remove_unselected else "all rows preserved"
+        )
+        warnings.append(f"lora_count is 0: no LoRA strength randomized; {extra}")
+    elif count > 0 and not candidates:
+        warnings.append(
+            "no candidate LoRAs available for random selection after filtering; "
+            + ("kept fixed rows only" if remove_unselected else "all rows preserved")
+        )
     if count > len(candidates) and count > 0:
         warnings.append(
             f"requested {count} LoRAs but only {len(candidates)} candidates "
-            f"available; selecting {selected_total}"
+            f"available; randomizing {selected_total}"
         )
     if duplicates:
         warnings.append("duplicate stack LoRA rows ignored: " + ", ".join(duplicates))
@@ -318,21 +409,29 @@ def build_random_selection_plan(stack, lora_count=1, range_rows=None, *,
         "rounding": rounding_label,
         "rounding_digits": digits,
         "requested_count": count,
+        "remove_unselected": remove_unselected,
         "total_stack_count": total_stack_count,
         "candidate_count": len(candidates),
         "candidate_names": list(candidates),
         "filtered_excluded_names": filtered_names,
         "fixed_count": len(fixed),
         "fixed": fixed,
+        "preserved_count": len(preserved),
+        "preserved": preserved,
         "selected_count": len(selected),
         "selected": selected,
+        "kept_count": len(rows),
+        "removed_count": len(removed),
+        "removed": removed,
+        "rows": rows,
         "output_stack": output_stack,
         "apply_rows": apply_rows,
         "warnings": warnings,
     }
 
 
-# <5> INFO 文本：种子、舍入、Normalizer 排除过滤、候选数、选中 LoRA 与强度。
+# <5> INFO 文本：种子、基线来源、舍入、Normalizer 排除过滤、候选、随机选中行、
+# 保留的其他行与固定排除行。
 def format_random_report(plan):
     lines = ["=== LoRA RANDOM SELECTOR ==="]
     if plan.get("seed_requested", 0) > 0:
@@ -340,6 +439,9 @@ def format_random_report(plan):
     else:
         lines.append(f"Seed: {plan['seed']} (fresh random; input seed=0)")
     lines.append(f"Strength Rounding: {plan['rounding']}")
+    baseline_source = plan.get("baseline_source")
+    if baseline_source:
+        lines.append(f"Baseline Strength Source (other LoRAs): {baseline_source}")
 
     filter_enabled = plan.get("normalizer_excludes_enabled")
     if filter_enabled is not None:
@@ -353,15 +455,16 @@ def format_random_report(plan):
             else:
                 lines.append(
                     "Normalizer Exclude Filter: on "
-                    "(no LoRA Weight Normalizer node found; no rows removed)"
+                    "(no connected LoRA Weight Normalizer; no rows removed)"
                 )
             excluded_names = list(plan.get("normalizer_excluded_names") or [])
-            lines.append(
-                f"Normalizer Excluded LoRAs: {len(excluded_names)}"
-                + (": " + ", ".join(excluded_names) if excluded_names else "")
-            )
+            if excluded_names:
+                lines.append(
+                    f"Normalizer Excluded LoRAs: {len(excluded_names)}: "
+                    + ", ".join(excluded_names)
+                )
         else:
-            lines.append("Normalizer Exclude Filter: off")
+            lines.append("Normalizer Exclude Filter: off (all enabled rows eligible)")
 
     lines.append(
         f"Candidate LoRAs (Power Loader enabled): {plan.get('total_stack_count', plan['candidate_count'])}"
@@ -373,10 +476,24 @@ def format_random_report(plan):
             f"Filtered By Normalizer Excludes: {len(filtered_names)}"
             ": " + ", ".join(filtered_names)
         )
+    if "remove_unselected" in plan:
+        removed_list = list(plan.get("removed") or [])
+        if plan.get("remove_unselected"):
+            lines.append(
+                "Remove Unselected LoRAs: on (kept selected + Normalizer-excluded "
+                f"active rows; removed {len(removed_list)})"
+            )
+            if removed_list:
+                lines.append(
+                    f"Removed LoRAs: {len(removed_list)}: "
+                    + ", ".join(item["name"] for item in removed_list)
+                )
+        else:
+            lines.append("Remove Unselected LoRAs: off (all unselected rows preserved)")
     lines.append(f"Requested LoRAs: {plan['requested_count']}")
     lines.append(f"Selected LoRAs: {plan['selected_count']}")
     if plan["selected"]:
-        lines.append("Selected:")
+        lines.append("Selected (strength overridden by random):")
         digits = int(plan.get("rounding_digits", 2))
         for item in plan["selected"]:
             lines.append(
@@ -386,7 +503,11 @@ def format_random_report(plan):
                 f"{item['low']:g}~{item['high']:g})"
             )
     else:
-        lines.append("Selected: (none - base model pass-through)")
+        lines.append("Selected: (none - no strength overridden)")
+    preserved = list(plan.get("preserved") or [])
+    lines.append(f"Preserved Other LoRAs (not randomized): {len(preserved)}")
+    for item in preserved:
+        lines.append(f"  [kept] {item['name']}: {item['strength']:.3f}")
     fixed = list(plan.get("fixed") or [])
     if fixed:
         lines.append(f"Fixed Excluded LoRAs (kept, not randomized): {len(fixed)}")

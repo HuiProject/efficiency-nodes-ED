@@ -254,7 +254,7 @@
      "type": "ED_LORA_PIPE",
      "links": [
       2,
-      8
+      4
      ]
     },
     {
@@ -420,9 +420,7 @@
      "localized_name": "模型",
      "name": "MODEL",
      "type": "MODEL",
-     "links": [
-      5
-     ]
+     "links": []
     },
     {
      "label": "INFO",
@@ -434,11 +432,11 @@
      ]
     }
    ],
-   "title": "LoRA Weight Normalizer ED · normalizes random 2-LoRA subset",
+   "title": "LoRA Weight Normalizer ED · baseline + exclude config",
    "widgets_values": [
     "normalize",
     0.0,
-    2.0,
+    3.0,
     "保留2位小数点",
     "保留2位小数点",
     1,
@@ -449,7 +447,7 @@
    "widgets_values_named": {
     "mode": "normalize",
     "min_strength_map": 0.0,
-    "target_weight": 2.0,
+    "target_weight": 3.0,
     "rounding_normalize": "保留2位小数点",
     "rounding_exclude": "保留2位小数点",
     "exclude_count": 1,
@@ -1187,6 +1185,16 @@
      "link": null
     },
     {
+     "label": "remove_unselected_loras",
+     "localized_name": "remove_unselected_loras",
+     "name": "remove_unselected_loras",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "remove_unselected_loras"
+     },
+     "link": null
+    },
+    {
      "label": "lora_count",
      "localized_name": "lora_count",
      "name": "lora_count",
@@ -1223,7 +1231,9 @@
      "localized_name": "MODEL",
      "name": "MODEL",
      "type": "MODEL",
-     "links": []
+     "links": [
+      5
+     ]
     },
     {
      "label": "LORA_PIPE",
@@ -1231,7 +1241,6 @@
      "name": "LORA_PIPE",
      "type": "ED_LORA_PIPE",
      "links": [
-      4,
       8
      ]
     },
@@ -1245,9 +1254,10 @@
      ]
     }
    ],
-   "title": "LoRA Random Selector ED · 2 of 5 Normalize LoRAs (4step fixed)",
+   "title": "LoRA Random Selector ED · override 2/5 Normalize LoRAs, keep others",
    "widgets_values": [
     true,
+    false,
     2,
     "2位小数点",
     0,
@@ -1258,6 +1268,7 @@
    ],
    "widgets_values_named": {
     "use_normalizer_excludes": true,
+    "remove_unselected_loras": false,
     "lora_count": 2,
     "rounding": "2位小数点",
     "random_seed": 0,
@@ -1575,7 +1586,7 @@
    ],
    "size": [
     1330.0,
-    520.0
+    620.0
    ],
    "flags": {},
    "order": 14,
@@ -1585,7 +1596,7 @@
    "outputs": [],
    "title": "说明 · 随机选择 → 归一化 接线",
    "widgets_values": [
-    "LoRA Random Selector 接线演练：Power Loader → Random Selector → Normalizer → Context Big\n\n为什么不能接在 LoRA Weight Normalizer 的 MODEL 输出之后？\n• LoRA Random Selector 的输入是 ED_LORA_PIPE（来自 Power Lora Loader 的 LORA_PIPE）；\n  LoRA Weight Normalizer 只输出 MODEL / INFO，没有 LORA_PIPE，无法作为 Selector 的上游。\n• Selector 的 LORA_PIPE 输出带有“随机抽中的子栈”，所以正确顺序是：\n  Power Lora Loader.LORA_PIPE → Random Selector.lora_pipe\n  Random Selector.LORA_PIPE → LoRA Weight Normalizer.lora_pipe\n  LoRA Weight Normalizer.MODEL → Context Big.model → KSampler\n  （Normalizer 仍然在 Selector 之后对随机子栈做归一化。）\n\n本图设置：\n• Power Lora Loader：6 个 Moss LoRA 全部启用；Normalizer 只排除 4step（倍率 1.0）。\n• Random Selector：use_normalizer_excludes = true，只从 5 个 Normalize LoRA 中随机（不抽 4step）；\n  lora_count = 2；Model1S~Model1E = 0.20~0.80，Model2S~Model2E = 0.30~0.70；\n  rounding = 2位小数点；random_seed = 0（每次运行重新随机，实际 seed 打印在 Selector INFO）。\n• 排除行 4step 不参与随机：Selector 将其按原强度（1.0）作为固定行保留；\n  下游 Normalizer 按 原强度 × 该行倍率（1.0 × 1.0 = 1.0）重新应用；\n  Selector.MODEL 若直接使用，也按同一语义应用固定排除行（原强度 × 倍率）。\n• Normalizer：target_weight = 2.00，把随机抽中的 2 个 LoRA 归一化到总权重 2.0；\n  rounding_normalize / rounding_exclude = 保留 2 位小数点。\n• Selector INFO 与 Normalizer INFO 分别接到 PreviewAny 查看；KSampler（Efficient）ED 不再需要 XY script。\n\n另一种用法（保留原 Normalizer 链路 + 切换到随机直出）：\n  Power Loader.LORA_PIPE 分两路：\n   ├─ Normalizer.lora_pipe → Normalizer.MODEL → If/Else.on_true\n   └─ Random Selector.lora_pipe → Random Selector.MODEL → If/Else.on_false\n  If/Else.output → Context Big.model（仍不要接 Normalizer.MODEL 到 Selector.lora_pipe）。"
+    "LoRA Random Selector 接线演练（Normalizer 作为基线/排除配置，Selector 做随机强度覆盖）\n\n接线：\nUNETLoader.MODEL → Power Lora Loader ED.model\nPower Lora Loader ED.LORA_PIPE ──> LoRA Random Selector.lora_pipe\n                                  ├─ Selector.LORA_PIPE → Context Big.lora_pipe（完整最终栈）\n                                  └─ Selector.MODEL → Context Big.model（最终模型）\nPower Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer.lora_pipe（与 Selector 同源 = 已连接）\n                                  ├─ Normalizer.INFO → PreviewAny（基线/排除预览）\n                                  └─ Normalizer.MODEL（不接主链；可选接 If/Else 与 Selector 切换）\nPower Lora Loader ED.CONTEXT → Context Big.base_ctx\n\n语义：\n• use_normalizer_excludes = true：随机候选 = Power Loader 启用行 − Normalizer 启用的排除行；\n  本图 6 行中排除 4step，所以仅从 5 个风格 LoRA 中随机抽 2 个。\n• 未抽中的 LoRA 全部保留，不会消失：\n  - 连接了同一 Power Loader 管道的 Normalizer 时，其他行采用 Normalizer 的有效强度作为基线：\n    本图 target_weight = 3.0，5 个风格原总权重 2.0 → 系数 1.5：0.8→1.2、0.4→0.6、0.2→0.3；\n    被排除的 4step 按 原强度 1.0 × 倍率 1.0 = 1.0 保留。\n  - 未连接 Normalizer（或 Normalizer 不在同一 LORA_PIPE 源）时，其他行保持 Power Loader 原强度。\n• 抽中的 2 行用随机强度覆盖基线：Model1S~Model1E = 0.20~0.80，Model2S~Model2E = 0.30~0.70，\n  rounding = 2位小数点，random_seed = 0（每次运行随机，实际 seed 打印在 Selector INFO）。\n• use_normalizer_excludes = false：随机候选 = Power Loader 所有启用行（含 4step 等被 Normalizer 排除的行）；\n  未抽中的其他行仍保留基线（Normalizer 有效强度或 Power Loader 原强度）。\n• remove_unselected_loras（默认 false）：false = 保留全部未抽中行（本图设置）；\n  true = 删除未抽中行，只保留随机抽中的行 + 所连 Normalizer 的启用排除行（本图 4step 固定保留 1.0）；\n  exclude_lora_N_toggle 关闭的行不算排除，删除模式下未抽中会被删除；未连接 Normalizer 时只保留抽中的行。\n• Selector.LORA_PIPE 输出包含全部启用行的最终强度（抽中行=随机值，其他行=基线），保持原栈顺序；\n  Selector.MODEL 就是应用该最终栈后的模型。\n• 为什么不能把 Selector 接到 Normalizer.MODEL 之后：Normalizer 只输出 MODEL / INFO，没有 LORA_PIPE；\n  Selector 必须读取 Power Loader.LORA_PIPE，Normalizer 在同一管道上提供基线强度与排除表。\n"
    ]
   }
  ],
@@ -1616,7 +1627,7 @@
   ],
   [
    4,
-   11,
+   4,
    1,
    5,
    0,
@@ -1624,7 +1635,7 @@
   ],
   [
    5,
-   5,
+   11,
    0,
    10,
    1,
@@ -1746,7 +1757,7 @@
   },
   {
    "id": 3,
-   "title": "3 · LoRA Random Selector ED · 2 of 5 Normalize LoRAs",
+   "title": "3 · LoRA Random Selector ED · random override 2 of 5 Normalize LoRAs",
    "bounding": [
     930.0,
     40.0,
@@ -1758,7 +1769,7 @@
   },
   {
    "id": 4,
-   "title": "4 · LoRA Weight Normalizer ED · normalizes random subset (4step fixed)",
+   "title": "4 · LoRA Weight Normalizer ED · connected baseline + exclude config",
    "bounding": [
     1420.0,
     40.0,
@@ -1782,7 +1793,7 @@
   },
   {
    "id": 6,
-   "title": "6 · 说明（为何 Selector 在 Normalizer 之前）",
+   "title": "6 · 说明（Selector 与 Normalizer 接线与保留语义）",
    "bounding": [
     450.0,
     860.0,

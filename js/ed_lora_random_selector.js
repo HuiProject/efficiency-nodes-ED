@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 
 // ED-owned LoRA Random Selector UI.
 //
-// Backend declares: use_normalizer_excludes, lora_count, rounding, random_seed and a
+// Backend declares: use_normalizer_excludes, remove_unselected_loras, lora_count, rounding, random_seed and a
 // wildcard optional section that accepts the dynamic range inputs.  For every
 // slot 1..lora_count the frontend adds two real number widgets:
 //   model_N_s   label "ModelNS"  (default 0.20, range -10..10, step 0.01)
@@ -16,7 +16,7 @@ const DEFAULT_E = 1.0;
 const STRENGTH_MIN = -10;
 const STRENGTH_MAX = 10;
 const STRENGTH_STEP = 0.01;
-const BASE_WIDGET_COUNT = 4; // use_normalizer_excludes, lora_count, rounding, random_seed
+const BASE_WIDGET_COUNT = 5; // use_normalizer_excludes, remove_unselected_loras, lora_count, rounding, random_seed
 const ROW_WIDGET_RE = /^model_(\d+)_([se])$/;
 const ROUNDING_OPTIONS = ["整数", "1位小数点", "2位小数点", "3位小数点"];
 
@@ -168,7 +168,7 @@ function parseBoolean(value) {
 function applyBaseValue(node, name, value) {
     const target = widget(node, name);
     if (!target || value === undefined || value === null) return;
-    if (name === "use_normalizer_excludes") {
+    if (name === "use_normalizer_excludes" || name === "remove_unselected_loras") {
         target.value = parseBoolean(value);
     } else if (name === "lora_count") {
         const parsed = countValue(value, target.value ?? 1);
@@ -188,10 +188,29 @@ function restoreSavedRows(node) {
     const named = node.__edRandSavedNamed;
     if (!Array.isArray(saved) && (!named || typeof named !== "object")) return;
 
-    const baseNames = ["use_normalizer_excludes", "lora_count", "rounding", "random_seed"];
+    const baseNames = [
+        "use_normalizer_excludes", "remove_unselected_loras",
+        "lora_count", "rounding", "random_seed",
+    ];
+    let tailOffset = BASE_WIDGET_COUNT;
     if (Array.isArray(saved)) {
-        for (let index = 0; index < BASE_WIDGET_COUNT; index++) {
-            if (saved[index] !== undefined) applyBaseValue(node, baseNames[index], saved[index]);
+        // New layout: saved[1] is the remove_unselected_loras boolean.
+        // Legacy layout (4 base widgets): [use_normalizer_excludes, lora_count,
+        // rounding, random_seed, model_1_s, model_1_e, ...].
+        const isNewLayout = typeof saved[1] === "boolean";
+        if (isNewLayout) {
+            for (let index = 0; index < baseNames.length; index++) {
+                if (saved[index] !== undefined) applyBaseValue(node, baseNames[index], saved[index]);
+            }
+        } else {
+            const legacyNames = ["use_normalizer_excludes", "lora_count", "rounding", "random_seed"];
+            tailOffset = 4;
+            // ComfyUI's configure() may have assigned saved[1] (lora_count) to
+            // the newly inserted remove_unselected_loras toggle; reset it.
+            applyBaseValue(node, "remove_unselected_loras", false);
+            for (let index = 0; index < legacyNames.length; index++) {
+                if (saved[index] !== undefined) applyBaseValue(node, legacyNames[index], saved[index]);
+            }
         }
     }
     if (named && typeof named === "object") {
@@ -221,9 +240,9 @@ function restoreSavedRows(node) {
             }
         }
     }
-    if (!restoredAny && Array.isArray(saved) && saved.length > BASE_WIDGET_COUNT) {
-        // Current tail layout: model_1_s, model_1_e, model_2_s, model_2_e, ...
-        const tail = saved.slice(BASE_WIDGET_COUNT);
+    if (!restoredAny && Array.isArray(saved) && saved.length > tailOffset) {
+        // Tail layout: model_1_s, model_1_e, model_2_s, model_2_e, ...
+        const tail = saved.slice(tailOffset);
         const pairs = Math.floor(tail.length / 2);
         for (let index = 1; index <= Math.min(count, pairs); index++) {
             const parts = rowParts(node, index);

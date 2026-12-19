@@ -45,7 +45,7 @@
   |---|---|---|
   | 单 X 轴扫描 | [`ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json) | `XY Input: LoRA Sweep 💬ED`，`batch_count=4`、`axis=X Model`、`apply_normalizer=true`；仅连接 `XY Plot.X`（`Y` 留空）。被排除的 `figz_style`（行倍率 `0.50`）扫描 `0.2→0.8` → 各单元最终值 **0.10 / 0.20 / 0.30 / 0.40**。`min_strength_map=0.05` 将纳入的 `0.40→0.10`、`0.20→0.05`；`4step` 保持 `1.00`。 |
   | XY n×n 网格 | [`ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json) | 两个 Sweep 节点（`X Model` 与 `Y Model`，各 `batch_count=3`、`apply_normalizer=true`）接入 `XY Plot.X/Y` → **3×3** 网格。`target_weight=2.00` 按单元重新缩放纳入的 LoRA 行；被排除的 `4step=1.00` 与 `figz_style = 0.80 × 0.50 = 0.40` 不计入总和。`rounding_normalize` 与 `rounding_exclude` 均为保留 2 位小数。 |
-  | 随机选择 → 归一化链路 | [`ED_LoRA_Random_Selector_Demo.json`](workflows/ED_LoRA_Random_Selector_Demo.json) | `Power Lora Loader ED.LORA_PIPE → LoRA Random Selector → Normalizer → Context Big → KSampler`：Selector 从 5 个 Normalize LoRA 中随机抽 2 个（`use_normalizer_excludes=true`、`lora_count=2`、`Model1=0.2~0.8`、`Model2=0.3~0.7`、2 位小数、`random_seed=0`），被 Normalizer 排除的 `4step` 固定保留（`1.00`）；下游 Normalizer 把随机子集归一化到 `target_weight=2.00`。不能接在 Normalizer.MODEL 之后（Normalizer 无 `LORA_PIPE` 输出）。 |
+  | 随机选择 + Normalizer 基线 | [`ED_LoRA_Random_Selector_Demo.json`](workflows/ED_LoRA_Random_Selector_Demo.json) | `Power Lora Loader ED.LORA_PIPE` 同时接到 `LoRA Random Selector` 与 `LoRA Weight Normalizer`（同一管道 = 已连接，提供基线/排除表）；`Selector.MODEL → Context Big.model`。Selector 从 5 个 Normalize LoRA 中随机抽 2 个并覆盖其强度（`use_normalizer_excludes=true`、`lora_count=2`、`Model1=0.2~0.8`、`Model2=0.3~0.7`、2 位小数、`random_seed=0`），**其余行全部保留**并采用 Normalizer 有效强度（`target_weight=3.0`：`0.8→1.2`、`0.4→0.6`、`0.2→0.3`；被排除的 `4step=1.00`）。关闭过滤时所有启用行都可随机，未抽中行仍保持 Normalizer（或 Power Loader）基线强度。不能接在 Normalizer.MODEL 之后（Normalizer 无 `LORA_PIPE` 输出）。 |
 
   **加载方法：** 将 JSON 文件拖到 ComfyUI 画布上，或复制到 `ComfyUI/user/default/workflows/`，按 `Ctrl+F5` 刷新后从工作流列表打开，然后执行队列。每次运行都会保存各个单独单元以及带标签的 `XY_PLOT_IMAGE` 网格图（`XY Plot` → `ksampler_output_image = Plot+Image`）。
 
@@ -766,7 +766,7 @@
     <summary><b>LoRA Random Selector 💬ED</b></summary>
   <ul>
     <p></p>
-    - 从 <code>Power Lora Loader ED.LORA_PIPE</code> 读取启用栈，可选择识别 <code>LoRA Weight Normalizer ED</code> 的排除行（排除行不参与随机、按原强度×倍率固定保留，只从 Normalize 的 LoRA 中抽取），随机抽取 <code>lora_count</code> 个不同 LoRA，并按各槽位 <code>Model{i}S~Model{i}E</code> 采样模型强度（整数 / 1 / 2 / 3 位小数点四舍五入）。<p></p>
+    - 从 <code>Power Lora Loader ED.LORA_PIPE</code> 读取启用栈，随机抽取 <code>lora_count</code> 个不同 LoRA 并按各槽位 <code>Model{i}S~Model{i}E</code> 覆盖模型强度（整数 / 1 / 2 / 3 位小数点四舍五入）。**其他行全部保留**：同一管道连接了 <code>LoRA Weight Normalizer ED</code> 时保留其有效基线强度（归一化强度 / 原强度×排除倍率），否则保留 Power Loader 原强度。<code>use_normalizer_excludes=true</code> 只控制随机候选池（排除 Normalizer 排除行）；关闭时所有启用行都可随机。<code>remove_unselected_loras</code>（默认 <code>false</code>）保留所有行；设为 <code>true</code> 时删除未抽中的普通行，但 Normalizer 当前启用的排除行固定保留（排除开关关闭的行不算排除，未抽中会被删除）。<p></p>
     - <code>random_seed=0</code> 每次运行重新随机并在 <code>INFO</code> 打印实际 seed；<code>random_seed&gt;0</code> 可复现。输出已应用的 <code>MODEL</code>、携带随机子栈的新 <code>LORA_PIPE</code> 与 <code>INFO</code>（不是 <code>SCRIPT</code>）。<p></p>
     - 详见 <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a>。<p></p>
   </ul>
