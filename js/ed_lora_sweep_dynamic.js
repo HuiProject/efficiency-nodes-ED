@@ -441,16 +441,31 @@ function restoreSavedRows(node) {
     const saved = node.__edSweepSavedValues;
     let countWidget = widget(node, "lora_count");
     let count = Number(countWidget?.value);
-    // New compact layout is batch_count, lora_count, axis, then the dynamic
-    // row values. Legacy fixed target fields are no longer part of the node
-    // contract, so do not attempt positional guesses that can create ghosts.
+    // Current compact layout: apply_normalizer, batch_count, lora_count, axis,
+    // then dynamic row values.  Older saves start at batch_count; they keep
+    // working with apply_normalizer=false.
+    const hasApplyNormalizer = Array.isArray(saved) &&
+        typeof saved[0] === "boolean" &&
+        Number.isFinite(Number(saved[1])) && Number.isFinite(Number(saved[2])) &&
+        AXIS_OPTIONS.includes(String(saved[3] ?? ""));
     const hasCompactCount = Array.isArray(saved) &&
         Number.isFinite(Number(saved[0])) && Number.isFinite(Number(saved[1])) &&
         AXIS_OPTIONS.includes(String(saved[2] ?? ""));
-    if (hasCompactCount) {
+    let layoutOffset = null;
+    if (hasApplyNormalizer) {
+        count = Number(saved[2]);
+        if (widget(node, "apply_normalizer")) widget(node, "apply_normalizer").value = Boolean(saved[0]);
+        if (widget(node, "batch_count")) widget(node, "batch_count").value = Number(saved[1]);
+        if (widget(node, "axis")) widget(node, "axis").value = String(saved[3]);
+        layoutOffset = 4;
+    } else if (hasCompactCount) {
         count = Number(saved[1]);
+        if (widget(node, "apply_normalizer")) widget(node, "apply_normalizer").value = false;
         if (widget(node, "batch_count")) widget(node, "batch_count").value = Number(saved[0]);
         if (widget(node, "axis")) widget(node, "axis").value = String(saved[2]);
+        layoutOffset = 3;
+    } else if (widget(node, "apply_normalizer")) {
+        widget(node, "apply_normalizer").value = false;
     }
     if (!Number.isFinite(count)) count = 0;
     if (!countWidget && typeof node.addWidget === "function") {
@@ -462,11 +477,11 @@ function restoreSavedRows(node) {
     if (countWidget) countWidget.value = count;
     ensureRows(node, count);
 
-    // Current format: base widgets occupy indexes 0..5, followed by six
+    // Current format: base widgets occupy indexes 0..6, followed by six
     // values per row: name, toggle, model first/last, clip first/last.
-    if (hasCompactCount && Array.isArray(saved) && saved.length > 3) {
-        let offset = 3;
-        const rowWidth = saved.length >= 3 + count * 6 ? 6 : 4;
+    if (layoutOffset !== null && Array.isArray(saved) && saved.length > layoutOffset) {
+        let offset = layoutOffset;
+        const rowWidth = saved.length >= layoutOffset + count * 6 ? 6 : 4;
         for (let index = 1; index <= count; index++) {
             const parts = rowWidgets(node, index);
             if (!parts.name) continue;
@@ -487,6 +502,7 @@ function restoreSavedRows(node) {
         }
     }
     refreshChoices(node);
+    installApplyNormalizerHighlight(node);
     node.__edSweepRowsRestored = true;
 }
 
@@ -546,6 +562,8 @@ function initialize(node) {
             this.setDirtyCanvas(true, true);
         } else if (widgetName === "axis") {
             syncAxisVisibility(this);
+        } else if (widgetName === "apply_normalizer") {
+            this.setDirtyCanvas?.(true, true);
         }
         return result;
     };
@@ -579,6 +597,69 @@ function initialize(node) {
         return result;
     };
     refreshChoices(node);
+    installApplyNormalizerHighlight(node);
+}
+
+// Conditionally highlight the apply_normalizer toggle bar (yellow when true,
+// default colors when false).  Native widget handlers/serialization remain.
+const APPLY_NORMALIZER_ACTIVE_BG = "#F2C94C";
+const APPLY_NORMALIZER_ACTIVE_BORDER = "#FFE79A";
+const APPLY_NORMALIZER_ACTIVE_TEXT = "#1F1F1F";
+
+function drawApplyNormalizerToggle(ctx, node, width, y, height, item, active) {
+    const h = height || LiteGraph.NODE_WIDGET_HEIGHT;
+    const margin = 10;
+    const frameWidth = Number(width) || Number(node?.size?.[0]) || 280;
+    const boxWidth = Math.max(40, frameWidth - margin * 2);
+    const cy = y + h * 0.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(margin, y, boxWidth, h, [h * 0.5]);
+    ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_BG : LiteGraph.WIDGET_BGCOLOR;
+    ctx.fill();
+    ctx.strokeStyle = active ? APPLY_NORMALIZER_ACTIVE_BORDER : LiteGraph.WIDGET_OUTLINE_COLOR;
+    ctx.stroke();
+    ctx.font = `${Math.max(10, Math.round(h * 0.55))}px sans-serif`;
+    ctx.textBaseline = "middle";
+    const circleX = margin + boxWidth - h * 0.45;
+    ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_TEXT : "#333333";
+    ctx.beginPath();
+    ctx.arc(circleX, cy, h * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    if (active) {
+        ctx.strokeStyle = APPLY_NORMALIZER_ACTIVE_BORDER;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+    }
+    const label = String(item.label || item.name || "apply_normalizer");
+    const valueText = item.value ? "true" : "false";
+    const valueWidth = ctx.measureText(valueText).width;
+    const left = margin + 12;
+    const right = circleX - h * 0.36 - 10;
+    const labelWidth = Math.max(0, right - left - valueWidth - 8);
+    if (labelWidth > 4) {
+        ctx.textAlign = "left";
+        ctx.fillStyle = active ? "rgba(31, 31, 31, 0.78)" : LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+        ctx.fillText(fitText(ctx, label, labelWidth), left, cy);
+    }
+    ctx.textAlign = "right";
+    ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_TEXT : LiteGraph.WIDGET_TEXT_COLOR;
+    ctx.fillText(valueText, right, cy);
+    ctx.restore();
+}
+
+function installApplyNormalizerHighlight(node) {
+    const target = widget(node, "apply_normalizer");
+    if (!target || target.__edApplyNormalizerHighlight) return;
+    try {
+        target.draw = function (ctx, nodeArg, width, y, height) {
+            const active = Boolean(this ? this.value : target.value);
+            drawApplyNormalizerToggle(ctx, nodeArg, width, y, height, this || target, active);
+        };
+        target.__edApplyNormalizerHighlight = true;
+    } catch (error) {
+        console.warn("[ED-UI] apply_normalizer highlight draw unavailable", error);
+    }
 }
 
 app.registerExtension({
@@ -607,5 +688,6 @@ setInterval(() => {
     for (const node of app.graph?._nodes || []) {
         if (!isSweep(node)) continue;
         refreshChoices(node);
+        installApplyNormalizerHighlight(node);
     }
 }, 1000);

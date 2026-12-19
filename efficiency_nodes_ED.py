@@ -81,6 +81,8 @@ try:
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
         parse_exclude_rows, resolve_exclusions, resolve_exclude_plan,
         build_normalizer_plan, format_normalizer_report, legacy_rounding_pair,
+        extract_normalizer_config, bind_normalizer_config,
+        build_cell_normalizer_plan, normalized_cell_stack,
     )
 except ImportError:
     from ed_lora_normalizer import (
@@ -88,6 +90,8 @@ except ImportError:
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
         parse_exclude_rows, resolve_exclusions, resolve_exclude_plan,
         build_normalizer_plan, format_normalizer_report, legacy_rounding_pair,
+        extract_normalizer_config, bind_normalizer_config,
+        build_cell_normalizer_plan, normalized_cell_stack,
     )
 
 sys.path.remove(comfy_dir)
@@ -2340,6 +2344,65 @@ class KSampler_ED():
         plot_image = pil2tensor(grid)
         return primary, latent_batch, plot_image
 
+    @staticmethod
+    def _apply_cell_with_normalizer(pipe, cell_stack, config, label):
+        """Apply one XY cell stack through the LoRA Weight Normalizer mapping.
+
+        sweep / LoRA Plot overrides are already baked into ``cell_stack``.
+        Normalize mode transforms the stack with the Normalizer plan
+        (excluded rows: scanned strength x row multiplier; normalized rows:
+        min_strength_map / target_weight + rounding) and loads it from the
+        raw Power Loader base model.  Blend mode applies excluded rows and
+        the merged included LoRA like the Normalizer node.
+        """
+        plan = build_cell_normalizer_plan(cell_stack, config)
+        print(
+            f"[XY-ED-NORM] {label} mode={plan['mode']} "
+            f"min_map={plan['min_strength_map']:.2f} target={plan['target_weight']:.2f} "
+            f"included={len(plan['included_names'])} excluded={len(plan['excluded_names'])} "
+            f"factor={plan['factor']:.4f} applied_total={plan['applied_total']:.4f} "
+            f"excluded_final={plan['excluded_final_total']:.4f}"
+        )
+        if plan["mode"] == "normalize":
+            effective_stack = normalized_cell_stack(cell_stack, plan)
+            print(
+                f"[XY-ED-NORM] {label} effective stack: "
+                + ", ".join(f"{name}={model:.4g}" for name, model, _clip in effective_stack)
+            )
+            return ED_Util.apply_load_lora(
+                effective_stack, pipe.base_model, pipe.base_clip, label
+            )
+        # blend：排除行按 原强度×倍率 应用；未排除行合并后以 target 强度应用。
+        model_out, clip_out = pipe.base_model, pipe.base_clip
+        clip_lookup = {
+            str(name).replace("/", "\\").casefold(): float(clip)
+            for name, _model, clip in cell_stack or []
+        }
+        for item in plan["items"]:
+            if not item["excluded"]:
+                continue
+            strength = float(item["applied"])
+            if strength == 0.0:
+                continue
+            lora_name = item["name"]
+            clip_strength = clip_lookup.get(item["key"], 0.0)
+            if os.path.isabs(str(lora_name)):
+                lora = comfy.utils.load_torch_file(str(lora_name), safe_load=True)
+                model_out, clip_out = comfy.sd.load_lora_for_models(
+                    model_out, clip_out, lora, strength, clip_strength
+                )
+            else:
+                model_out, clip_out = nodes.LoraLoader().load_lora(
+                    model_out, clip_out, lora_name, strength, clip_strength
+                )
+        if plan["blend_rows"]:
+            merged = LoRAWeightNormalizerED._blend_loras(plan["blend_rows"])
+            if merged:
+                model_out, _ = comfy.sd.load_lora_for_models(
+                    model_out, None, merged, plan["applied_target_weight"], 0.0
+                )
+        return model_out, clip_out
+
     # <2> 用 ED 的模型加载与提示词编码路径执行每个 LoRA 扫描单元。
     @staticmethod
     def sample_lora_sweep_v2(context, plan, vae, latent_image, seed, steps, cfg,
@@ -2378,6 +2441,12 @@ class KSampler_ED():
             f"{[axis.value for axis in axis_values]}"
         )
 
+        normalizer_config = getattr(plan, "normalizer_config", None)
+        if normalizer_config:
+            print(
+                f"[XY-ED-NORM] sweep applying normalizer source=#{normalizer_config.get('source_node')} "
+                f"mode={normalizer_config.get('mode')} cells={len(axis_values)}"
+            )
         for cell_index, axis_value in enumerate(axis_values, start=1):
             # [1] 每格从 Power Loader 保存的同一基础对象开始，完整栈只应用一次。
             final_stack = plan.stack_for_value(axis_value.value)
@@ -2388,10 +2457,15 @@ class KSampler_ED():
                     "请连接 Efficient Loader ED 的 raw prompt，或改用 Model 轴。"
                 )
             final_fingerprint = stack_fingerprint(final_stack)
-            cell_model, cell_clip = ED_Util.apply_load_lora(
-                final_stack, pipe.base_model, pipe.base_clip,
-                f"XY LoRA Sweep ED [{cell_index}/{len(plan.values)}]",
-            )
+            cell_label = f"XY LoRA Sweep ED [{cell_index}/{len(plan.values)}]"
+            if normalizer_config:
+                cell_model, cell_clip = KSampler_ED._apply_cell_with_normalizer(
+                    pipe, final_stack, normalizer_config, cell_label
+                )
+            else:
+                cell_model, cell_clip = ED_Util.apply_load_lora(
+                    final_stack, pipe.base_model, pipe.base_clip, cell_label,
+                )
 
             # [2] CLIP 发生变化时重编码；Model-only 扫描复用 Context Big 的
             # conditioning，避免非 Efficient Loader 工作流被强制要求 raw prompt。
@@ -2489,10 +2563,26 @@ class KSampler_ED():
             isinstance(axis, LegacyOverlayAxisValue)
             for axis in x_axes + y_axes if axis is not None
         )
+        normalizer_config = None
+        for axis in x_axes + y_axes:
+            if axis is None:
+                continue
+            if isinstance(axis, EDLoraAxisValue):
+                cfg = getattr(getattr(axis, "plan", None), "normalizer_config", None)
+            else:
+                cfg = getattr(axis, "normalizer_config", None)
+            if cfg:
+                normalizer_config = cfg
+                break
         print(
             f"[XY-ED-V2] grid x={len(x_axes)}, y={len(y_axes)}, pipe={pipe.fingerprint}, "
-            f"legacy_overlay={legacy_overlay_mode}"
+            f"legacy_overlay={legacy_overlay_mode}, apply_normalizer={bool(normalizer_config)}"
         )
+        if normalizer_config:
+            print(
+                f"[XY-ED-NORM] grid applying normalizer source=#{normalizer_config.get('source_node')} "
+                f"mode={normalizer_config.get('mode')} grid={len(x_axes)}x{len(y_axes)}"
+            )
         _, applied_model, applied_clip = context_2_tuple_ed(context, ["model", "clip"])
         images, latents = [], []
         for yi, y_axis in enumerate(y_axes, 1):
@@ -2510,6 +2600,7 @@ class KSampler_ED():
                 yv = y_axis.value if isinstance(y_axis, EDLoraAxisValue) else y_axis
                 sweep_fingerprint = None
                 overlay_fingerprint = None
+                cell_overlay_mode = legacy_overlay_mode
                 if isinstance(x_axis, LegacyOverlayAxisValue) or isinstance(y_axis, LegacyOverlayAxisValue):
                     # Historical LoRA Plot semantics: Power Loader has already
                     # applied its stack to context.model/clip.  Apply only the
@@ -2538,50 +2629,90 @@ class KSampler_ED():
                             default_clip if clip_value is None else clip_value,
                         ))
                     # A Plot axis is a deliberate second-layer overlay, but a
-                    # mixed grid may also contain a normal ED Sweep axis. In
-                    # that case rebuild the immutable Power Loader stack with
-                    # the Sweep override first, then apply Plot's duplicate
-                    # layer on top of that cell. The previous branch ignored
-                    # ED axes entirely, making whichever Sweep direction was
-                    # connected appear unchanged.
+                    # mixed grid may also contain a normal ED Sweep axis.
                     sweep_axes = [axis for axis in (x_axis, y_axis)
                                   if isinstance(axis, EDLoraAxisValue)]
-                    if sweep_axes:
-                        sweep_x = x_axis if isinstance(x_axis, EDLoraAxisValue) else None
-                        sweep_y = y_axis if isinstance(y_axis, EDLoraAxisValue) else None
-                        sweep_stack = combine_sweep_stacks(
-                            pipe, getattr(sweep_x, "plan", None),
-                            sweep_x.value if sweep_x is not None else None,
-                            getattr(sweep_y, "plan", None),
-                            sweep_y.value if sweep_y is not None else None,
-                        )
-                        base_model, base_clip = ED_Util.apply_load_lora(
-                            sweep_stack, pipe.base_model, pipe.base_clip,
-                            f"ED Mixed XY Sweep [{yi},{xi}]",
-                        )
-                        sweep_fingerprint = stack_fingerprint(sweep_stack)
-                        print(
-                            f"[XY-ED-V2] mixed sweep cell=({yi},{xi}) "
-                            f"stack={sweep_fingerprint}"
-                        )
+                    if normalizer_config:
+                        # apply_normalizer=True: rebuild the full Power Loader
+                        # stack from the raw base model (including mixed Sweep
+                        # overrides), merge the Plot entries on top, then let
+                        # the Normalizer mapping run per cell like the Sweep
+                        # path instead of layering onto the normalized model.
+                        if sweep_axes:
+                            sweep_x = x_axis if isinstance(x_axis, EDLoraAxisValue) else None
+                            sweep_y = y_axis if isinstance(y_axis, EDLoraAxisValue) else None
+                            base_stack = combine_sweep_stacks(
+                                pipe, getattr(sweep_x, "plan", None),
+                                sweep_x.value if sweep_x is not None else None,
+                                getattr(sweep_y, "plan", None),
+                                sweep_y.value if sweep_y is not None else None,
+                            )
+                        else:
+                            base_stack = [tuple(item) for item in pipe.stack]
+                        merged_stack = []
+                        seen_keys = set()
+                        for name, model, clip in base_stack:
+                            key = normalize_name(name)
+                            row = overlay.get(key)
+                            if row is None:
+                                merged_stack.append((name, float(model), float(clip)))
+                            elif key not in seen_keys:
+                                seen_keys.add(key)
+                                _overlay_name, overlay_model, overlay_clip = row
+                                merged_stack.append((
+                                    name,
+                                    float(model) if overlay_model is None else float(overlay_model),
+                                    float(clip) if overlay_clip is None else float(overlay_clip),
+                                ))
+                        for key, (name, model_value, clip_value) in overlay.items():
+                            if key in seen_keys:
+                                continue
+                            default_model, default_clip = defaults.get(key, (1.0, 1.0))
+                            merged_stack.append((
+                                name,
+                                default_model if model_value is None else float(model_value),
+                                default_clip if clip_value is None else float(clip_value),
+                            ))
+                        final_stack = merged_stack
+                        overlay_fingerprint = stack_fingerprint(final_stack)
+                        cell_overlay_mode = False
                     else:
-                        base_model = applied_model or pipe.applied_model or pipe.base_model
-                        base_clip = applied_clip or pipe.applied_clip or pipe.base_clip
-                    if base_model is None or base_clip is None:
-                        raise ValueError("ED legacy LoRA Plot overlay requires applied MODEL/CLIP in context")
-                    final_stack = overlay_stack
-                    overlay_fingerprint = stack_fingerprint(final_stack)
-                    if final_stack:
-                        cell_model, cell_clip = ED_Util.apply_load_lora(
-                            final_stack, base_model, base_clip,
-                            f"ED Legacy LoRA Plot [{yi},{xi}]",
-                        )
-                    else:
-                        # An inactive Plot direction contributes a baseline
-                        # cell.  Do not call apply_load_lora([]), whose legacy
-                        # helper expects at least one tuple.
-                        cell_model, cell_clip = base_model, base_clip
-                        print(f"[XY-ED-PLOT] baseline cell=({yi},{xi}) overlay_count=0")
+                        if sweep_axes:
+                            sweep_x = x_axis if isinstance(x_axis, EDLoraAxisValue) else None
+                            sweep_y = y_axis if isinstance(y_axis, EDLoraAxisValue) else None
+                            sweep_stack = combine_sweep_stacks(
+                                pipe, getattr(sweep_x, "plan", None),
+                                sweep_x.value if sweep_x is not None else None,
+                                getattr(sweep_y, "plan", None),
+                                sweep_y.value if sweep_y is not None else None,
+                            )
+                            base_model, base_clip = ED_Util.apply_load_lora(
+                                sweep_stack, pipe.base_model, pipe.base_clip,
+                                f"ED Mixed XY Sweep [{yi},{xi}]",
+                            )
+                            sweep_fingerprint = stack_fingerprint(sweep_stack)
+                            print(
+                                f"[XY-ED-V2] mixed sweep cell=({yi},{xi}) "
+                                f"stack={sweep_fingerprint}"
+                            )
+                        else:
+                            base_model = applied_model or pipe.applied_model or pipe.base_model
+                            base_clip = applied_clip or pipe.applied_clip or pipe.base_clip
+                        if base_model is None or base_clip is None:
+                            raise ValueError("ED legacy LoRA Plot overlay requires applied MODEL/CLIP in context")
+                        final_stack = overlay_stack
+                        overlay_fingerprint = stack_fingerprint(final_stack)
+                        if final_stack:
+                            cell_model, cell_clip = ED_Util.apply_load_lora(
+                                final_stack, base_model, base_clip,
+                                f"ED Legacy LoRA Plot [{yi},{xi}]",
+                            )
+                        else:
+                            # An inactive Plot direction contributes a baseline
+                            # cell.  Do not call apply_load_lora([]), whose legacy
+                            # helper expects at least one tuple.
+                            cell_model, cell_clip = base_model, base_clip
+                            print(f"[XY-ED-PLOT] baseline cell=({yi},{xi}) overlay_count=0")
                 elif isinstance(x_axis, XYLoraAxisValue) or isinstance(y_axis, XYLoraAxisValue):
                     # Compatibility values already contain partial stack
                     # intent. Apply both axes to one immutable Power Loader
@@ -2601,7 +2732,7 @@ class KSampler_ED():
                         )
                 else:
                     final_stack = combine_sweep_stacks(pipe, xp, xv, yp, yv)
-                if legacy_overlay_mode:
+                if cell_overlay_mode:
                     # Legacy Plot intentionally layers onto the already applied
                     # Power Loader model.  Only a non-zero overlay CLIP value
                     # requires raw text; model-only overlays can reuse Context Big.
@@ -2615,11 +2746,16 @@ class KSampler_ED():
                         "ED LoRA XY Plot 本次扫描修改了 LoRA CLIP 强度，但 Context Big ED 未提供原始提示词；"
                         "请连接 Efficient Loader ED 的 raw prompt，或改用 Model 轴。"
                     )
-                if not (isinstance(x_axis, LegacyOverlayAxisValue) or isinstance(y_axis, LegacyOverlayAxisValue)):
-                    cell_model, cell_clip = ED_Util.apply_load_lora(
-                        final_stack, pipe.base_model, pipe.base_clip,
-                        f"ED LoRA XY [{yi},{xi}]",
-                    )
+                if not cell_overlay_mode:
+                    cell_label = f"ED LoRA XY [{yi},{xi}]"
+                    if normalizer_config:
+                        cell_model, cell_clip = KSampler_ED._apply_cell_with_normalizer(
+                            pipe, final_stack, normalizer_config, cell_label
+                        )
+                    else:
+                        cell_model, cell_clip = ED_Util.apply_load_lora(
+                            final_stack, pipe.base_model, pipe.base_clip, cell_label,
+                        )
                 if raw_prompts_available:
                     cell_positive = BNK_EncoderWrapper.imp_encode(raw_positive, cell_clip, clip_encoder)
                     cell_negative = BNK_EncoderWrapper.imp_encode(raw_negative, cell_clip, clip_encoder)
@@ -2641,7 +2777,8 @@ class KSampler_ED():
                 print(
                     f"[XY-ED-V2] cell=({yi},{xi}) x={getattr(x_axis, 'label', xv)} "
                     f"y={getattr(y_axis, 'label', yv)} stack={stack_fingerprint(final_stack)} "
-                    f"mode={'legacy-overlay' if legacy_overlay_mode else 'immutable'}"
+                    f"mode={'legacy-overlay' if cell_overlay_mode else 'immutable'}"
+                    + (f" normalizer=on" if (normalizer_config and not cell_overlay_mode) else "")
                     + (f" sweep_stack={sweep_fingerprint}" if sweep_fingerprint else "")
                     + (f" overlay_stack={overlay_fingerprint}" if overlay_fingerprint else "")
                 )
@@ -3634,6 +3771,12 @@ class EDLoraSweep:
         inputs = {
             "required": {
                 "lora_pipe": ("ED_LORA_PIPE",),
+                "apply_normalizer": ("BOOLEAN", {
+                    "default": False,
+                    "tooltip": "默认 false 走原流程（只覆盖扫描目标强度，其余按 Power Loader 原强度）；"
+                               "true 时每个扫描单元格都套用工作流中 LoRA Weight Normalizer ED 的设置："
+                               "排除行按 扫描强度 × 行倍率，Normalize 行按 min_strength_map / target_weight / rounding 映射。",
+                }),
                 "batch_count": ("INT", {"default": 3, "min": 1, "max": 50, "step": 1}),
                 "lora_count": ("INT", {"default": 1, "min": 0, "max": cls.MAX_SCAN_LORAS, "step": 1}),
                 "axis": (axis_values, {"default": "X Model"}),
@@ -3642,6 +3785,11 @@ class EDLoraSweep:
             # part of INPUT_TYPES until the user creates the corresponding UI
             # row, matching the runtime shape of a Stacker node.
             "optional": _FlexibleLoraInputs({"script": ("SCRIPT",)}),
+            "hidden": {
+                "prompt": "PROMPT",
+                "extra_pnginfo": "EXTRA_PNGINFO",
+                "my_unique_id": "UNIQUE_ID",
+            },
         }
         return inputs
 
@@ -3652,8 +3800,10 @@ class EDLoraSweep:
     FUNCTION = "build_plan"
     CATEGORY = "Efficiency Nodes/XY Inputs"
 
-    def build_plan(self, lora_pipe, batch_count, lora_count=0, axis="X Model",
-                   script=None, **kwargs):
+    def build_plan(self, lora_pipe, apply_normalizer=False, batch_count=3,
+                   lora_count=0, axis="X Model",
+                   script=None, prompt=None, extra_pnginfo=None, my_unique_id=None,
+                   **kwargs):
         original_pipe = lora_pipe
         lora_pipe = _resolve_ed_lora_pipe(lora_pipe)
         if not isinstance(lora_pipe, EDLoraPipe):
@@ -3731,6 +3881,34 @@ class EDLoraSweep:
         rows = resolved_rows
         values = generate_sweep_values(batch_count, 0.0, 1.0)
         axis_name, axis_direction, axis_mode = normalize_sweep_axis(axis)
+        bound_config = None
+        if apply_normalizer:
+            cfg = extract_normalizer_config(prompt)
+            if cfg is None:
+                print(
+                    "[XY-ED-NORM] apply_normalizer=True but no LoRA Weight Normalizer ED "
+                    "node found in prompt; falling back to raw sweep"
+                )
+            else:
+                bound_config = bind_normalizer_config(
+                    cfg,
+                    stack=lora_pipe.stack,
+                    available_loras=getattr(lora_pipe, "available_loras", []),
+                )
+                print(
+                    f"[XY-ED-NORM] sweep apply_normalizer=True source=#{cfg['source_node']} "
+                    f"mode={bound_config['mode']} min_map={bound_config['min_strength_map']:.2f} "
+                    f"target={bound_config['target_weight']:.2f} "
+                    f"rounding_norm={bound_config['rounding_normalize']} "
+                    f"rounding_excl={bound_config['rounding_exclude']} "
+                    f"excluded={bound_config['excluded_names']} "
+                    f"multipliers={bound_config['excluded_multipliers']}"
+                )
+                if bound_config.get("unknown_exclude_rows"):
+                    print(
+                        "[XY-ED-NORM] unknown exclude rows ignored: "
+                        f"{bound_config['unknown_exclude_rows']}"
+                    )
         plan = EDLoraSweepPlan(
             plan_pipe,
             [item[0] for item in rows],
@@ -3738,6 +3916,7 @@ class EDLoraSweep:
             target_specs=rows,
             axis_mode=axis_mode,
         )
+        plan.normalizer_config = bound_config
         result = dict(script or {})
         result["ed_lora_sweep_v2"] = plan
         resolved_values = [axis_value.label for axis_value in plan.axis_values()]
@@ -3838,12 +4017,15 @@ class LoRAWeightNormalizerED:
         model_out, _ = nodes.LoraLoader().load_lora(model, None, name, strength_model, 0.0)
         return model_out
 
-    def _blend_loras(self, blend_rows):
+    @staticmethod
+    def _blend_loras(blend_rows):
         """加权平均合并多个 LoRA（与 Star 的 blend 相同的张量级合并）。"""
         merged = {}
         skipped = []
         for name, weight in blend_rows:
-            lora = self._load_lora_file(name)
+            path = (str(name) if os.path.isabs(str(name))
+                    else folder_paths.get_full_path_or_raise("loras", str(name)))
+            lora = comfy.utils.load_torch_file(path, safe_load=True)
             for key, tensor in lora.items():
                 if not torch.is_tensor(tensor):
                     skipped.append((name, key))

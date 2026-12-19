@@ -31,6 +31,11 @@ except ImportError:  # pragma: no cover - direct development import
     )
 
 
+try:
+    from .ed_lora_normalizer import extract_normalizer_config, bind_normalizer_config
+except ImportError:  # pragma: no cover - direct development import
+    from ed_lora_normalizer import extract_normalizer_config, bind_normalizer_config
+
 LORA_MODES = ["LoRA Names", "LoRA Names+Weights", "LoRA Batch"]
 LORA_EXTENSIONS = (".safetensors", ".ckpt")
 
@@ -189,6 +194,13 @@ class LegacyXYLoraPlotED:
     @classmethod
     def INPUT_TYPES(cls):
         required = {
+            "apply_normalizer": ("BOOLEAN", {
+                "default": False,
+                "tooltip": "默认 false 走旧版叠加流程（在已应用模型上再叠加扫描 LoRA）；"
+                           "true 时每个单元格都从原始 Power Loader 栈 + 扫描覆盖强度出发，"
+                           "套用工作流中 LoRA Weight Normalizer ED 的映射（排除倍率 / "
+                           "min_strength_map / target_weight / rounding）后再应用。",
+            }),
             "batch_count": ("INT", {"default": XYPLOT_DEF, "min": 1, "max": XYPLOT_LIM, "step": 1}),
             "lora_count": ("INT", {"default": 1, "min": 0, "max": cls.MAX_SCAN_LORAS, "step": 1}),
             "axis": ([
@@ -196,10 +208,18 @@ class LegacyXYLoraPlotED:
                 "X Model and Clip", "Y Model and Clip",
             ], {"default": "X Model"}),
         }
-        return {"required": required, "optional": _FlexiblePlotInputs({
-            "lora_pipe": ("ED_LORA_PIPE",),
-            "lora_stack": ("LORA_STACK",),
-        })}
+        return {
+            "required": required,
+            "optional": _FlexiblePlotInputs({
+                "lora_pipe": ("ED_LORA_PIPE",),
+                "lora_stack": ("LORA_STACK",),
+            }),
+            "hidden": {
+                "prompt": "PROMPT",
+                "extra_pnginfo": "EXTRA_PNGINFO",
+                "my_unique_id": "UNIQUE_ID",
+            },
+        }
 
     # The appended string output leaves the historical XY output at index 0.
     RETURN_TYPES = ("XY", "STRING")
@@ -207,8 +227,9 @@ class LegacyXYLoraPlotED:
     FUNCTION = "xy_value"
     CATEGORY = "Efficiency Nodes/XY Inputs"
 
-    def xy_value(self, batch_count, lora_count, axis="X Model",
-                 lora_stack=None, lora_pipe=None, **kwargs):
+    def xy_value(self, apply_normalizer=False, batch_count=1, lora_count=0,
+                 axis="X Model", lora_stack=None, lora_pipe=None,
+                 prompt=None, extra_pnginfo=None, my_unique_id=None, **kwargs):
         batch_count = max(1, min(int(batch_count), XYPLOT_LIM))
         base_stack = _stack_from_inputs(lora_stack, lora_pipe)
 
@@ -240,6 +261,37 @@ class LegacyXYLoraPlotED:
         axis_name, axis_direction, axis_mode = normalize_sweep_axis(axis)
         positions = generate_sweep_values(batch_count, 0.0, 1.0)
 
+        normalizer_config = None
+        if apply_normalizer:
+            cfg = extract_normalizer_config(prompt)
+            if cfg is None:
+                print(
+                    "[XY-ED-NORM] Plot apply_normalizer=True but no LoRA Weight Normalizer ED "
+                    "node found in prompt; falling back to legacy overlay"
+                )
+            else:
+                normalizer_config = bind_normalizer_config(
+                    cfg,
+                    stack=base_stack,
+                    available_loras=(getattr(lora_pipe, "available_loras", None)
+                                     if lora_pipe is not None else None),
+                )
+                print(
+                    f"[XY-ED-NORM] Plot apply_normalizer=True source=#{cfg['source_node']} "
+                    f"mode={normalizer_config['mode']} "
+                    f"min_map={normalizer_config['min_strength_map']:.2f} "
+                    f"target={normalizer_config['target_weight']:.2f} "
+                    f"rounding_norm={normalizer_config['rounding_normalize']} "
+                    f"rounding_excl={normalizer_config['rounding_exclude']} "
+                    f"excluded={normalizer_config['excluded_names']} "
+                    f"multipliers={normalizer_config['excluded_multipliers']}"
+                )
+                if normalizer_config.get("unknown_exclude_rows"):
+                    print(
+                        "[XY-ED-NORM] unknown exclude rows ignored: "
+                        f"{normalizer_config['unknown_exclude_rows']}"
+                    )
+
         def overlay_values(position, range_axis, mode="model"):
             entries = []
             labels = []
@@ -259,7 +311,10 @@ class LegacyXYLoraPlotED:
                 suffix = "MStr" if mode == "model" else "CStr" if mode == "clip" else "MStr+CStr"
                 labels.append(f"{name} {suffix}={value:.6g}")
             suffix = "MStr" if mode == "model" else "CStr" if mode == "clip" else "MStr+CStr"
-            return LegacyOverlayAxisValue(entries, ", ".join(labels))
+            axis_value = LegacyOverlayAxisValue(entries, ", ".join(labels))
+            if normalizer_config is not None:
+                axis_value.normalizer_config = normalizer_config
+            return axis_value
 
         axis_type = "ED_LORA_SWEEP_X" if axis_direction == "X" else "ED_LORA_SWEEP_Y"
         # The two visible pairs are weight fields, not directions: Model is
@@ -277,7 +332,8 @@ class LegacyXYLoraPlotED:
         return ((axis_type, axis_values), lora_names)
 
     @classmethod
-    def VALIDATE_INPUTS(cls, batch_count=1, lora_count=0, lora_stack=None, lora_pipe=None, **kwargs):
+    def VALIDATE_INPUTS(cls, apply_normalizer=False, batch_count=1, lora_count=0,
+                        lora_stack=None, lora_pipe=None, **kwargs):
         base_stack = _stack_from_inputs(lora_stack, lora_pipe)
         _, names = normalize_plot_rows(lora_count, kwargs, cls.MAX_SCAN_LORAS)
         if not names:

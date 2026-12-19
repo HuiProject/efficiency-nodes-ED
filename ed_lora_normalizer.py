@@ -33,6 +33,7 @@ EXCLUDE_STRENGTH_MIN = 0.0
 EXCLUDE_STRENGTH_MAX = 10.0
 DEFAULT_MIN_STRENGTH_MAP = 0.0
 MIN_STRENGTH_MAP_MAX = 10.0
+NORMALIZER_CLASS_TYPE = "LoRA Weight Normalizer 💬ED"
 _ROUNDING_ALIASES = {
     "关闭": None, "off": None, "none": None, "disabled": None, "0": None, "": None,
     "保留1位小数点": 1, "保留1位小数": 1, "1位": 1, "1位小数": 1, "1": 1,
@@ -363,6 +364,116 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         "excluded_names": [row["name"] for row in excluded_items],
         "warnings": warnings,
     }
+
+
+# <3b> XY Sweep / LoRA Plot 的 apply_normalizer 开关：从执行 prompt 里读取
+# LoRA Weight Normalizer ED 节点的设置，并按每个单元格的栈生成映射计划。
+def extract_normalizer_config(prompt, class_type=NORMALIZER_CLASS_TYPE):
+    """Extract the active LoRA Weight Normalizer settings from a prompt dict.
+
+    Returns ``None`` when no normalizer node is present.  The returned dict is
+    not yet bound to a stack; call :func:`bind_normalizer_config` with the
+    pipe stack / available LoRAs to resolve the exclude rows.
+    """
+    if not isinstance(prompt, dict):
+        return None
+    matches = []
+    for node_id, node in prompt.items():
+        if not isinstance(node, dict):
+            continue
+        if str(node.get("class_type", "")) == str(class_type):
+            matches.append((str(node_id), node.get("inputs") or {}))
+
+    def _node_sort_key(item):
+        try:
+            return (1, int(item[0]))
+        except (TypeError, ValueError):
+            return (0, item[0])
+
+    matches.sort(key=_node_sort_key)
+    if not matches:
+        return None
+    node_id, inputs = matches[-1]
+    if len(matches) > 1:
+        print(
+            f"[ED-NORM-CFG] multiple {class_type} nodes in prompt: "
+            f"{[item[0] for item in matches]}; using #{node_id}"
+        )
+    mode = str(inputs.get("mode", "normalize") or "normalize").strip().lower()
+    if mode not in VALID_MODES:
+        mode = "normalize"
+    try:
+        target_raw = inputs.get("target_weight", 1.0)
+        target = float(1.0 if target_raw in (None, "") else target_raw)
+    except (TypeError, ValueError):
+        target = 1.0
+    target = max(0.0, target)
+    rounding_normalize = inputs.get("rounding_normalize")
+    rounding_exclude = inputs.get("rounding_exclude")
+    if rounding_normalize is None and rounding_exclude is None and inputs.get("rounding") is not None:
+        try:
+            rounding_normalize, rounding_exclude = legacy_rounding_pair(inputs.get("rounding"))
+        except ValueError:
+            rounding_normalize, rounding_exclude = "关闭", "关闭"
+    rounding_normalize = str(rounding_normalize if rounding_normalize is not None else "关闭")
+    rounding_exclude = str(rounding_exclude if rounding_exclude is not None else "关闭")
+    count, rows = parse_exclude_rows(inputs.get("exclude_count", 0), inputs)
+    return {
+        "source_node": node_id,
+        "mode": mode,
+        "min_strength_map": resolve_min_strength_map(inputs.get("min_strength_map", 0.0)),
+        "target_weight": target,
+        "rounding_normalize": rounding_normalize,
+        "rounding_exclude": rounding_exclude,
+        "exclude_count": count,
+        "exclude_rows": rows,
+    }
+
+
+def bind_normalizer_config(config, stack=None, available_loras=None):
+    """Resolve exclude rows of a normalizer config against a pipe stack."""
+    if not config:
+        return None
+    excluded_keys, excluded_names, multipliers, unknown = resolve_exclude_plan(
+        config.get("exclude_rows") or [], available_loras, stack
+    )
+    bound = dict(config)
+    bound["excluded_keys"] = excluded_keys
+    bound["excluded_names"] = excluded_names
+    bound["excluded_multipliers"] = multipliers
+    bound["unknown_exclude_rows"] = unknown
+    return bound
+
+
+def build_cell_normalizer_plan(cell_stack, config):
+    """Build a Normalizer apply plan for one XY cell stack."""
+    config = config or {}
+    return build_normalizer_plan(
+        cell_stack,
+        mode=config.get("mode", "normalize"),
+        target_weight=config.get("target_weight", 1.0),
+        excluded_keys=config.get("excluded_keys", ()),
+        rounding_normalize=config.get("rounding_normalize", "关闭"),
+        rounding_exclude=config.get("rounding_exclude", "关闭"),
+        excluded_multipliers=config.get("excluded_multipliers") or {},
+        min_strength_map=config.get("min_strength_map", 0.0),
+    )
+
+
+def normalized_cell_stack(cell_stack, plan):
+    """Return a stack whose model strengths are the plan's applied values.
+
+    Only valid for normalize mode: excluded rows get ``source x multiplier``,
+    normalizing rows get their normalized (and optionally rounded) strengths;
+    clip strengths are preserved from the input cell stack.  Returns ``None``
+    for blend mode.
+    """
+    if not plan or plan.get("mode") != "normalize":
+        return None
+    effective = []
+    for item, row in zip(plan["items"], cell_stack or []):
+        effective.append((item["name"], float(item["applied"]), float(row[2])))
+    return effective
 
 
 # <4> 生成与 Star 节点同风格、并标注排除行与强度舍入的 INFO 文本。

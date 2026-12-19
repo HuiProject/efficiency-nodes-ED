@@ -9,6 +9,23 @@ again from `lora_pipe.base_model/base_clip`, applies the entire stack exactly
 once, and replaces only the selected rows' strengths. The same stack and seed
 therefore match a normal Power Loader run at equivalent strengths.
 
+## apply_normalizer 布尔开关
+
+`XY Input: LoRA Sweep 💬ED`（以及 `XY Input: LoRA Plot`）在 `batch_count`
+之前提供 `apply_normalizer` 布尔参数，默认 `false`：
+
+- `false`：保持本文上面的原始行为，仅扫描目标强度被覆盖，其余 LoRA 保持
+  Power Loader 原始强度，Normalizer 不参与。
+- `true`（参数 bar 高亮为黄色）：每个单元格先构建覆盖后的完整栈，再套用
+  工作流中 `LoRA Weight Normalizer 💬ED` 的映射设置：
+  - 排除行：最终强度 = 扫描强度 × 该行倍率（如 0.5 倍率，0.2~0.8 → 0.1~0.4）；
+  - Normalize 行：按该单元格栈执行 `min_strength_map` / `target_weight` /
+    `rounding_normalize`（如映射系数 0.5 时，0.4~0.6 → 0.2~0.3）；
+  - `LoRA Plot` 在该开关为 true 时从原始 `pipe.base_model` 全栈重建（不再叠加到
+    已应用的 `context.model` 上）；`blend` 模式按 Normalizer 的排除行 + 合并规则执行。
+- 配置自动从执行 prompt 中的 Normalizer 节点读取（找不到时回退原行为并打印
+  `[XY-ED-NORM]` 日志）。
+
 ## Wiring
 
 ```text

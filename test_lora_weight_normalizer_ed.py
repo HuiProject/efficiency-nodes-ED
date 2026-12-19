@@ -2,8 +2,10 @@ import unittest
 
 from ed_lora_normalizer import (
     DEFAULT_EXCLUDE_STRENGTH, DEFAULT_MIN_STRENGTH_MAP, EXCLUDE_STRENGTH_MAX,
-    EXCLUDE_STRENGTH_MIN, MAX_EXCLUDE_LORAS, ROUNDING_OPTIONS, build_normalizer_plan,
-    format_normalizer_report, legacy_rounding_pair, parse_exclude_rows,
+    EXCLUDE_STRENGTH_MIN, MAX_EXCLUDE_LORAS, ROUNDING_OPTIONS,
+    bind_normalizer_config, build_cell_normalizer_plan,
+    build_normalizer_plan, extract_normalizer_config, format_normalizer_report,
+    legacy_rounding_pair, normalized_cell_stack, parse_exclude_rows,
     resolve_exclude_plan, resolve_exclude_strength, resolve_exclusions,
     resolve_min_strength_map, resolve_rounding, round_strength,
 )
@@ -530,6 +532,143 @@ class TestEDLoraNormalizer(unittest.TestCase):
         j_target = next(i for i, line in enumerate(blend_report) if line.startswith("Target Weight:"))
         self.assertEqual(blend_report[j_target - 3:j_target],
                          ["Total LoRAs: 3", "Normalizing LoRAs: 2", "Excluded LoRAs: 1"])
+
+    def test_xy_normalizer_config_extraction_and_user_sweep_examples(self):
+        figz = "Moss\\figz_style-Moss.safetensors"
+        cine = "Moss\\cinevivid_mossV1.safetensors"
+        anchor = "Moss\\anchor_style.safetensors"
+        prompt = {
+            "1553": {"class_type": "Power Lora Loader 💬ED (LORA_STACK)", "inputs": {}},
+            "1596": {
+                "class_type": "LoRA Weight Normalizer 💬ED",
+                "inputs": {
+                    "lora_pipe": ["1553", 1],
+                    "mode": "normalize",
+                    "min_strength_map": 0.2,
+                    "target_weight": 5.0,
+                    "rounding_normalize": "关闭",
+                    "rounding_exclude": "关闭",
+                    "exclude_count": 1,
+                    "exclude_lora_1": figz,
+                    "exclude_lora_1_toggle": True,
+                    "exclude_lora_1_strength": 0.5,
+                },
+            },
+        }
+        cfg = extract_normalizer_config(prompt)
+        self.assertIsNotNone(cfg)
+        self.assertEqual(cfg["source_node"], "1596")
+        self.assertEqual(cfg["mode"], "normalize")
+        self.assertEqual(cfg["min_strength_map"], 0.2)
+        self.assertEqual(cfg["target_weight"], 5.0)
+        self.assertEqual(cfg["rounding_normalize"], "关闭")
+        self.assertEqual(cfg["rounding_exclude"], "关闭")
+        self.assertEqual(cfg["exclude_rows"], [(1, figz, 0.5)])
+        self.assertIsNone(extract_normalizer_config({}))
+
+        base_stack = [(figz, 0.8, 1.0), (cine, 0.4, 1.0), (anchor, 0.4, 1.0)]
+        bound = bind_normalizer_config(
+            cfg, stack=base_stack, available_loras=[row[0] for row in base_stack]
+        )
+        self.assertEqual(bound["excluded_names"], [figz])
+        self.assertEqual(bound["excluded_multipliers"], {self._key(figz): 0.5})
+
+        # 排除 LoRA 扫描：0.2~0.8，倍率 0.5 -> 0.1 / 0.4
+        cell_s = [(figz, 0.2, 1.0), (cine, 0.4, 1.0), (anchor, 0.4, 1.0)]
+        cell_e = [(figz, 0.8, 1.0), (cine, 0.6, 1.0), (anchor, 0.4, 1.0)]
+        plan_s = build_cell_normalizer_plan(cell_s, bound)
+        plan_e = build_cell_normalizer_plan(cell_e, bound)
+        eff_s = {name: model for name, model, _clip in normalized_cell_stack(cell_s, plan_s)}
+        eff_e = {name: model for name, model, _clip in normalized_cell_stack(cell_e, plan_e)}
+        self.assertAlmostEqual(eff_s[figz], 0.1)
+        self.assertAlmostEqual(eff_e[figz], 0.4)
+        # Normalize LoRA：最小 0.4 映射到 0.2 -> factor 0.5；0.4->0.2、0.6->0.3
+        self.assertAlmostEqual(eff_s[cine], 0.2)
+        self.assertAlmostEqual(eff_e[cine], 0.3)
+        self.assertAlmostEqual(eff_s[anchor], 0.2)
+        self.assertAlmostEqual(plan_s["min_source_strength"], 0.4)
+        self.assertAlmostEqual(plan_s["factor"], 0.5)
+        self.assertAlmostEqual(plan_e["factor"], 0.5)
+        # CLIP strengths stay untouched from the cell stack
+        self.assertTrue(all(clip == 1.0 for _n, _m, clip in normalized_cell_stack(cell_s, plan_s)))
+
+        # legacy single rounding in prompt is mapped to the split pair
+        legacy_prompt = {
+            "9": {"class_type": "LoRA Weight Normalizer 💬ED", "inputs": {
+                "mode": "normalize", "rounding": "保留2位小数点（含排除）",
+                "target_weight": 3.0, "exclude_count": 0,
+            }},
+        }
+        legacy_cfg = extract_normalizer_config(legacy_prompt)
+        self.assertEqual(legacy_cfg["rounding_normalize"], "保留2位小数点")
+        self.assertEqual(legacy_cfg["rounding_exclude"], "保留2位小数点")
+        self.assertEqual(legacy_cfg["min_strength_map"], 0.0)
+
+    @staticmethod
+    def _key(name):
+        return str(name).replace("/", "\\").casefold()
+
+    def test_xy_sweep_and_plot_nodes_expose_apply_normalizer_before_batch_count(self):
+        try:
+            from efficiency_nodes_ED import EDLoraSweep
+            from xy_legacy_ed import LegacyXYLoraPlotED
+            from xy_lora_ed import EDLoraPipe
+        except ImportError as exc:  # pragma: no cover
+            self.skipTest(f"ComfyUI modules unavailable: {exc}")
+        sweep_types = EDLoraSweep.INPUT_TYPES()
+        self.assertEqual(list(sweep_types["required"]),
+                         ["lora_pipe", "apply_normalizer", "batch_count", "lora_count", "axis"])
+        self.assertEqual(sweep_types["required"]["apply_normalizer"][0], "BOOLEAN")
+        self.assertFalse(sweep_types["required"]["apply_normalizer"][1]["default"])
+        self.assertIn("prompt", sweep_types["hidden"])
+        plot_types = LegacyXYLoraPlotED.INPUT_TYPES()
+        self.assertEqual(list(plot_types["required"]),
+                         ["apply_normalizer", "batch_count", "lora_count", "axis"])
+        self.assertEqual(plot_types["required"]["apply_normalizer"][0], "BOOLEAN")
+        self.assertFalse(plot_types["required"]["apply_normalizer"][1]["default"])
+        self.assertIn("prompt", plot_types["hidden"])
+
+        # Sweep plan attaches bound normalizer config only when enabled.
+        figz = "Moss\\figz_style-Moss.safetensors"
+        cine = "Moss\\cinevivid_mossV1.safetensors"
+        anchor = "Moss\\anchor_style.safetensors"
+        pipe = EDLoraPipe(object(), object(), object(), object(), [
+            (figz, 0.8, 1.0), (cine, 0.4, 1.0), (anchor, 0.4, 1.0),
+        ])
+        prompt = {"1596": {"class_type": "LoRA Weight Normalizer 💬ED", "inputs": {
+            "mode": "normalize", "min_strength_map": 0.2, "target_weight": 5.0,
+            "rounding_normalize": "关闭", "rounding_exclude": "关闭",
+            "exclude_count": 1, "exclude_lora_1": figz,
+            "exclude_lora_1_toggle": True, "exclude_lora_1_strength": 0.5,
+        }}}
+        row_kwargs = {
+            "scan_lora_name_1": figz, "scan_lora_1_toggle": True,
+            "scan_lora_first_strength_1": 0.2, "scan_lora_last_strength_1": 0.8,
+            "scan_lora_clip_first_strength_1": 1.0, "scan_lora_clip_last_strength_1": 1.0,
+        }
+        sweep = EDLoraSweep()
+        _, plan_on, _axis, _names = sweep.build_plan(
+            pipe, apply_normalizer=True, batch_count=2, lora_count=1,
+            axis="X Model", prompt=prompt, **row_kwargs,
+        )
+        self.assertIsNotNone(plan_on.normalizer_config)
+        self.assertEqual(plan_on.normalizer_config["excluded_names"], [figz])
+        cells = plan_on.stack_for_value(plan_on.axis_values()[0].value)
+        self.assertAlmostEqual(cells[0][1], 0.2)
+        eff = {n: m for n, m, _c in normalized_cell_stack(
+            plan_on.stack_for_value(plan_on.axis_values()[0].value),
+            build_cell_normalizer_plan(
+                plan_on.stack_for_value(plan_on.axis_values()[0].value),
+                plan_on.normalizer_config,
+            ),
+        )}
+        self.assertAlmostEqual(eff[figz], 0.1)
+
+        _, plan_off, _axis_off, _names_off = sweep.build_plan(
+            pipe, apply_normalizer=False, batch_count=2, lora_count=1,
+            axis="X Model", prompt=prompt, **row_kwargs,
+        )
+        self.assertIsNone(getattr(plan_off, "normalizer_config", None))
 
     def test_node_contract(self):
         try:

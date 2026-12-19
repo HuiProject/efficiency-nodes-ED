@@ -110,7 +110,13 @@ Applied LoRAs:
 ## 与 XY LoRA Sweep / XY Plot 的关系
 
 - **正常出图（XY 节点未启用/已禁用）**：`Power Loader → Normalizer → If/Else → Context Big.model → KSampler`，归一化后的模型（含 `target_weight` / `min_strength_map` / rounding / 排除行倍率）生效。
-- **XY Input: LoRA Sweep / XY Plot（ED Sweep 轴）执行时**：`KSampler (Efficient) ED` 的 `sample_lora_sweep_v2` / `sample_lora_xy_grid_v2` 会从 Sweep 节点的 `lora_pipe` 输入取 `pipe.base_model` 与原始 `pipe.stack` 重建每个 cell；扫描目标 LoRA 使用 Sweep 行里的扫描强度（first→last），其余 LoRA 使用 Power Loader 原始强度。**该路径不使用 `Context Big.model`，也不会调用 Normalizer**，因此 `target_weight`、`min_strength_map`、`rounding_normalize/exclude`、排除行倍率在 XY 网格单元格里均不生效（仅 legacy overlay 分支沿用已应用模型）。若 Sweep 节点仍连接 `#1553.LORA_PIPE`，XY 以 Sweep 里的强度 + Power Loader 原始栈为准。
+- `XY Input: LoRA Sweep 💬ED` 与 `XY Input: LoRA Plot` 的 `batch_count` 前新增布尔开关 **`apply_normalizer`**（默认 `false`，为 `true` 时该布尔 bar 高亮为黄色）：
+  - **`false`（默认）**：保持原 XY 行为 —— `sample_lora_sweep_v2` / `sample_lora_xy_grid_v2` 从 Sweep/Plot 的 `lora_pipe` 取 `base_model` 与原始 `stack`，扫描目标用扫描强度（first→last），其他 LoRA 用 Power Loader 原强度；Normalizer 节点不参与。
+  - **`true`**：每个 XY 单元格先得到被扫描强度覆盖后的完整栈，再按工作流中 `LoRA Weight Normalizer ED` 的设置（`mode` / `min_strength_map` / `target_weight` / `rounding_normalize` / `rounding_exclude` / `exclude_count` 及排除行开关+倍率）生成计划并应用：
+    - **排除行**：最终强度 = 扫描强度 × 该行倍率。例：`figz_style` 倍率 `0.5`，扫描 `0.2~0.8` → `0.2×0.5=0.1`、`0.8×0.5=0.4`。
+    - **Normalize 行**：按该单元格栈计算 `min_strength_map` / `target_weight`（与 `rounding_normalize`）后的强度。例：映射系数 `0.2/0.4=0.5`，扫描 `0.4~0.6` → `0.4×0.5=0.2`、`0.6×0.5=0.3`。
+    - `XY Input: LoRA Plot`（旧叠加节点）在 `apply_normalizer=true` 时不再叠加在已应用的 `context.model` 上，而是和 Sweep 一样从原始 `pipe.base_model` 全栈重建后再套用 Normalizer；混合 X/Y 轴同样先合并覆盖再映射。`blend` 模式按 Normalizer 的「排除行按倍率 + 未排除行合并后按 target」执行。
+  - 配置自动取自执行 prompt 里激活的 `LoRA Weight Normalizer 💬ED` 节点（唯一时直接使用；多个时取节点编号最大的一个并打印提示；找不到则按原样运行并在日志 `[XY-ED-NORM]` 提示回退）。日志会打印每个单元格的 `[XY-ED-NORM] ... effective stack:` 最终强度。
 
 ## 边界日志
 
