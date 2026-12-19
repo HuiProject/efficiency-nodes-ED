@@ -2568,11 +2568,11 @@ class KSampler_ED():
             if axis is None:
                 continue
             if isinstance(axis, EDLoraAxisValue):
-                cfg = getattr(getattr(axis, "plan", None), "normalizer_config", None)
+                axis_cfg = getattr(getattr(axis, "plan", None), "normalizer_config", None)
             else:
-                cfg = getattr(axis, "normalizer_config", None)
-            if cfg:
-                normalizer_config = cfg
+                axis_cfg = getattr(axis, "normalizer_config", None)
+            if axis_cfg:
+                normalizer_config = axis_cfg
                 break
         print(
             f"[XY-ED-V2] grid x={len(x_axes)}, y={len(y_axes)}, pipe={pipe.fingerprint}, "

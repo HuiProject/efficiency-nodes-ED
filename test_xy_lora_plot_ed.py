@@ -17,9 +17,12 @@ class TestEDLoraPlot(unittest.TestCase):
         )
 
     def test_single_axis_contract_and_order(self):
-        names = set(LegacyXYLoraPlotED.INPUT_TYPES()["required"])
-        self.assertEqual(list(LegacyXYLoraPlotED.INPUT_TYPES()["required"])[:3],
-                         ["batch_count", "lora_count", "axis"])
+        required = LegacyXYLoraPlotED.INPUT_TYPES()["required"]
+        names = set(required)
+        self.assertEqual(list(required)[:4],
+                         ["apply_normalizer", "batch_count", "lora_count", "axis"])
+        self.assertEqual(list(required["apply_normalizer"])[0], "BOOLEAN")
+        self.assertEqual(required["apply_normalizer"][1]["default"], False)
         self.assertNotIn("X_batch_count", names)
         self.assertNotIn("Y_batch_count", names)
         self.assertIn("axis", names)
