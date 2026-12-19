@@ -37,6 +37,55 @@
       <div class="txt-wrap"><p>(EXIF included)</p></div>
   </div>
 
+- ##### LoRA Weight Normalizer + XY Sweep / XY Plot Demo Workflows (JSON)
+
+  Two compact, ready-to-load example workflows are bundled in [`workflows/`](workflows/). They use **only ComfyUI core nodes + `efficiency-nodes-ED`** (no other custom-node packs are required) and a small 6-row MOSS LoRA stack as a sample.
+
+  | Demo | Workflow file | What it demonstrates |
+  |---|---|---|
+  | Single X-axis sweep | [`ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json) | `XY Input: LoRA Sweep 💬ED` with `batch_count=4`, `axis=X Model`, `apply_normalizer=true`; only `XY Plot.X` is connected (`Y` left empty). Excluded `figz_style` (row multiplier `0.50`) is swept `0.2→0.8` → cell finals **0.10 / 0.20 / 0.30 / 0.40**. `min_strength_map=0.05` maps included `0.40→0.10` and `0.20→0.05`; `4step` stays `1.00`. |
+  | XY n×n grid | [`ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json`](workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json) | Two Sweep nodes (`X Model` and `Y Model`, each `batch_count=3`, `apply_normalizer=true`) feed `XY Plot.X/Y` → **3×3** grid. `target_weight=2.00` rescales included rows per cell; excluded `4step=1.00` and `figz_style = 0.80 × 0.50 = 0.40` stay outside the sum. `rounding_normalize` / `rounding_exclude` are both 2 decimals. |
+
+  **How to load:** drag a JSON file onto the ComfyUI canvas or copy it into `ComfyUI/user/default/workflows/`, press `Ctrl+F5`, open it from the Workflows list, then Queue. Each run saves both the individual cells and a labeled `XY_PLOT_IMAGE` grid (`XY Plot` → `ksampler_output_image = Plot+Image`).
+
+  **Mapping rules shown by the demos** (same rules apply to your own stack):
+
+  - `LoRA Weight Normalizer ED` reads the enabled stack automatically from `Power Lora Loader ED.LORA_PIPE`; no LoRA names or strengths need to be typed again.
+  - **Excluded row** final strength = `Power Loader strength × exclude_lora_N_strength`. The multiplier sits on the right side of each exclude bar (default `1.00`, range `0–10`, arrow steps `0.05`; `0` skips that LoRA). Excluded rows do **not** enter the normalization sum.
+  - **`min_strength_map > 0`** (normalize mode, highlighted yellow): the smallest included original strength maps to `min_strength_map`, and the other included rows scale proportionally: `applied = min_strength_map × source / min_source` (e.g. `0.20→0.05`, `0.40→0.10`). It has priority over `target_weight`, so `target_weight` is ignored for scaling; excluded rows and `blend` ratios are unaffected.
+  - **`min_strength_map = 0`** (off): included rows scale as `applied = source × target_weight / included_total`.
+  - `rounding_normalize` and `rounding_exclude` independently round applied strengths half-up to 1 or 2 decimals. With rounding active, the applied total floats around `target_weight` (e.g. `0.128→0.13`, `0.256→0.26`).
+  - `apply_normalizer=false` on Sweep/Plot keeps the original ED behavior (only sweep target strengths are overridden; the Normalizer is bypassed inside XY cells). `true` turns the switch bar yellow and applies the active Normalizer settings to every cell.
+  - The Normalizer `INFO` output (shown through core `PreviewAny`) reports counts, mapping factor, rounding and the static Power Loader stack summary. Per-cell XY mapping is printed in the console as `[XY-ED-NORM] ... effective stack` and appears in the grid labels.
+
+  **Model files used by the bundled examples** (example filenames — replace them with local equivalents if needed):
+
+  - `models/unet/moss_base_turbo_v1.1_int8_convrot.safetensors`
+  - `models/text_encoders/moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors` (`CLIPLoader`: type `moss_image`, device `cpu`)
+  - `models/vae/flux2-vae.safetensors`
+  - Six example rows under `models/loras/Moss/`: `moss_sft_4step_chk60000_rank_64_lora_comfyui`, `figz_style-Moss`, `cinevivid_mossV1`, `cinematic_fantasy_moss_v3`, `realistic_v1`, `3dcharacter-moss`.
+
+  **Plugins and nodes used by the demo workflows:**
+
+  | Plugin | GitHub | Nodes used in the demos |
+  |---|---|---|
+  | ComfyUI (core) | https://github.com/comfyanonymous/ComfyUI | `UNETLoader`, `CLIPLoader`, `VAELoader`, `CLIPTextEncode`, `ConditioningZeroOut`, `EmptyFlux2LatentImage`, `PreviewAny` |
+  | efficiency-nodes-ED (this pack) | https://github.com/NyaamZ/efficiency-nodes-ED | `Power Lora Loader 💬ED (LORA_STACK)`, `LoRA Weight Normalizer 💬ED`, `Context Big 💬ED`, `XY Input: LoRA Sweep 💬ED`, `XY Plot`, `KSampler (Efficient) 💬ED` |
+
+  No other third-party custom nodes are needed to open or run these two JSON workflows.
+
+  **Related nodes, references & credits (optional — not required by the demos):**
+
+  | Project / node | GitHub | Relation |
+  |---|---|---|
+  | Efficiency Nodes (original) | https://github.com/jags111/efficiency-nodes-comfyui | Original Efficiency Nodes project (Efficient Loader / KSampler Efficient / XY Plot concepts) that this ED pack extends. |
+  | StarNodes — Star Dynamic LoRA Weight (`StarLoraWeightNormalizer`) | https://github.com/Starnodes2024/ComfyUI_StarNodes | Reference semantics for `LoRA Weight Normalizer ED` normalize/blend weighting. The ED node reads the stack automatically, adds per-row exclude toggles + strength multipliers, `min_strength_map`, split rounding and `INFO`. |
+  | ComfyUI-LoRA-Optimizer — LoRA AutoTuner / LoRA Optimizer / Merge Selector | https://github.com/ethanfel/ComfyUI-LoRA-Optimizer | Related LoRA stack optimizer / auto-tuner; optional and **not** used by these demos. Its adapter validation may reject MOSS LoRAs containing extra `*.norm.w_norm` tensors. |
+  | rgthree-comfy | https://github.com/rgthree/rgthree-comfy | Source of the `RGTHREE_CONTEXT` socket lineage and optional context utilities; the ED `Context Big 💬ED` node in these demos is provided by this pack. |
+  | ComfyUI-Custom-Scripts | https://github.com/pythongosssss/ComfyUI-Custom-Scripts | Optional `ShowText` (`pysssss`) text preview; the demos use core `PreviewAny` for the Normalizer `INFO` output instead. |
+
+  Further documentation: [`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md), [`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md), [`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md), [`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md).
+
 
 
 　
@@ -690,6 +739,41 @@
     </p>
     - Ultimate SD Upscale addon.<p></p>
     - A modified version that can accept <code>context</code> as input.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>Power Lora Loader 💬ED (LORA_STACK)</b></summary>
+  <ul>
+    <p></p>
+    - Expanded LoRA stack loader with enable toggles, separate Model / CLIP strengths and previews. Outputs <code>CONTEXT</code>, <code>LORA_PIPE</code>, <code>MODEL</code>, <code>CLIP</code> and <code>LORA_STACK</code>; downstream ED XY and Normalizer nodes read the immutable stack from <code>LORA_PIPE</code>.<p></p>
+    - See <a href="POWER_LORA_LOADER_ED.md">POWER_LORA_LOADER_ED.md</a>.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>LoRA Weight Normalizer 💬ED</b></summary>
+  <ul>
+    <p></p>
+    - Automatically reads the enabled LoRA stack from <code>Power Lora Loader ED.LORA_PIPE</code> and outputs a remapped <code>MODEL</code> plus a detailed <code>INFO</code> text report. It replicates the Star LoRA Weight Normalizer's <code>normalize</code> / <code>blend</code> behavior without duplicating LoRA rows.<p></p>
+    - Parameters: <code>mode</code> (<code>normalize</code> / <code>blend</code>), <code>min_strength_map</code> (0 = off; &gt;0 maps the smallest included strength to that value proportionally and takes priority over <code>target_weight</code>; yellow bar), <code>target_weight</code>, <code>rounding_normalize</code> and <code>rounding_exclude</code> (off / 1 decimal / 2 decimals, independent), and <code>exclude_count</code> with dynamic exclude rows (<code>exclude_lora_N</code> toggle bar + <code>exclude_lora_N_strength</code> multiplier, default <code>1.00</code>).<p></p>
+    - Excluded rows stay outside the normalization sum and are applied at <code>Power Loader strength × row multiplier</code> (e.g. <code>0.80 × 0.50 = 0.40</code>). In XY Sweep/Plot, the <code>apply_normalizer</code> switch applies these rules to every cell when enabled.<p></p>
+    - See <a href="LORA_WEIGHT_NORMALIZER_ED.md">LORA_WEIGHT_NORMALIZER_ED.md</a> and the bundled <a href="workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json">single-X</a> / <a href="workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json">n×n grid</a> demo JSONs.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>XY Input: LoRA Sweep 💬ED / XY Input: LoRA Plot</b></summary>
+  <ul>
+    <p></p>
+    - <code>XY Input: LoRA Sweep 💬ED</code>: immutable-stack LoRA sweep sourced from <code>Power Lora Loader ED.LORA_PIPE</code>. Supports <code>batch_count</code> (number of cells), <code>axis</code> (<code>X Model</code>, <code>X Clip</code>, <code>Y Model</code>, <code>Y Clip</code>, <code>X Model and Clip</code>, <code>Y Model and Clip</code>), dynamic scan rows with Model/Clip Start–End ranges, and the <code>apply_normalizer</code> boolean switch (default <code>false</code>; true highlights yellow and applies the Normalizer mapping per cell).<p></p>
+    - <code>XY Input: LoRA Plot</code>: legacy post-stack overlay composer with the same <code>apply_normalizer</code> switch; when enabled it also rebuilds cells from the raw base model + full stack and runs the Normalizer mapping instead of layering a second copy onto the already-applied model.<p></p>
+    - Connect one Sweep node to <code>XY Plot.X</code> for a single X-axis batch, or two Sweep nodes (X and Y) to <code>XY Plot.X/Y</code> for an n×n grid; feed <code>XY Plot.SCRIPT</code> into <code>KSampler (Efficient) 💬ED.script</code>. See <a href="XY_LORA_SWEEP_ED.md">XY_LORA_SWEEP_ED.md</a> and <a href="XY_LORA_PLOT_ED.md">XY_LORA_PLOT_ED.md</a>.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>XY Plot (ED)</b></summary>
+  <ul>
+    <p></p>
+    - ED-owned XY script composer: combines <code>X</code> / <code>Y</code> axes with <code>grid_spacing</code>, <code>XY_flip</code>, <code>Y_label_orientation</code>, <code>cache_models</code> and <code>ksampler_output_image</code> (<code>Images</code> / <code>Plot</code> / <code>Plot+Image</code>). Outputs a <code>SCRIPT</code> for <code>KSampler (Efficient) 💬ED</code>.<p></p>
+    - With <code>apply_normalizer=true</code> on the connected Sweep/Plot axes, <code>KSampler (Efficient) 💬ED</code> prints the per-cell normalizer plan (<code>[XY-ED-NORM] ... effective stack</code>) and returns the labeled grid through <code>XY_PLOT_IMAGE</code>.<p></p>
   </ul>
   </details>
   <details>

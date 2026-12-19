@@ -1,0 +1,2144 @@
+{
+ "id": "71c41cdd-eb84-403c-859d-3880336c3604",
+ "revision": 0,
+ "last_node_id": 15,
+ "last_link_id": 18,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "UNETLoader",
+   "pos": [
+    60.0,
+    115.0
+   ],
+   "size": [
+    360.0,
+    84.0
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.42.5",
+    "Node name for S&R": "UNETLoader"
+   },
+   "inputs": [
+    {
+     "label": "unet_name",
+     "localized_name": "UNet名称",
+     "name": "unet_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "unet_name"
+     },
+     "link": null
+    },
+    {
+     "label": "weight_dtype",
+     "localized_name": "数据类型",
+     "name": "weight_dtype",
+     "type": "COMBO",
+     "widget": {
+      "name": "weight_dtype"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ]
+    }
+   ],
+   "widgets_values": [
+    "moss_base_turbo_v1.1_int8_convrot.safetensors",
+    "default"
+   ],
+   "widgets_values_named": {
+    "unet_name": "moss_base_turbo_v1.1_int8_convrot.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  {
+   "id": 2,
+   "type": "CLIPLoader",
+   "pos": [
+    60.0,
+    235.0
+   ],
+   "size": [
+    360.0,
+    108.0
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.18.1",
+    "Node name for S&R": "CLIPLoader"
+   },
+   "inputs": [
+    {
+     "label": "clip_name",
+     "localized_name": "CLIP名称",
+     "name": "clip_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "clip_name"
+     },
+     "link": null
+    },
+    {
+     "label": "type",
+     "localized_name": "类型",
+     "name": "type",
+     "type": "COMBO",
+     "widget": {
+      "name": "type"
+     },
+     "link": null
+    },
+    {
+     "label": "device",
+     "localized_name": "设备",
+     "name": "device",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "device"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "CLIP",
+     "localized_name": "CLIP",
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      6,
+      7
+     ]
+    }
+   ],
+   "widgets_values": [
+    "moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors",
+    "moss_image",
+    "cpu"
+   ],
+   "widgets_values_named": {
+    "clip_name": "moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors",
+    "type": "moss_image",
+    "device": "cpu"
+   }
+  },
+  {
+   "id": 3,
+   "type": "VAELoader",
+   "pos": [
+    60.0,
+    385.0
+   ],
+   "size": [
+    300.0,
+    84.0
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.25.0",
+    "Node name for S&R": "VAELoader",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "version": "7.8",
+     "input_ue_unconnectable": {}
+    },
+    "models": [
+     {
+      "name": "qwen_image_vae.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors",
+      "directory": "vae"
+     }
+    ]
+   },
+   "inputs": [
+    {
+     "label": "vae_name",
+     "localized_name": "vae名称",
+     "name": "vae_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "vae_name"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "VAE",
+     "localized_name": "VAE",
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      8
+     ]
+    }
+   ],
+   "widgets_values": [
+    "flux2-vae.safetensors"
+   ],
+   "widgets_values_named": {
+    "vae_name": "flux2-vae.safetensors"
+   }
+  },
+  {
+   "id": 4,
+   "type": "Power Lora Loader 💬ED (LORA_STACK)",
+   "pos": [
+    560.0,
+    115.0
+   ],
+   "size": [
+    450,
+    430
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "properties": {
+    "Show Strengths": "Separate Model & Clip",
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "4f917e4276cb3a624542f5ca252159778a0552f7",
+    "Match": ""
+   },
+   "inputs": [
+    {
+     "dir": 3,
+     "label": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    },
+    {
+     "dir": 3,
+     "label": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "dir": 4,
+     "label": "CONTEXT",
+     "name": "CONTEXT",
+     "shape": 3,
+     "type": "RGTHREE_CONTEXT",
+     "links": [
+      3
+     ]
+    },
+    {
+     "dir": 4,
+     "label": "LORA_PIPE",
+     "name": "LORA_PIPE",
+     "shape": 3,
+     "type": "ED_LORA_PIPE",
+     "links": [
+      2,
+      15,
+      16
+     ]
+    },
+    {
+     "dir": 4,
+     "label": "MODEL",
+     "name": "MODEL",
+     "shape": 3,
+     "type": "MODEL",
+     "links": []
+    },
+    {
+     "dir": 4,
+     "label": "CLIP",
+     "name": "CLIP",
+     "shape": 3,
+     "type": "CLIP",
+     "links": []
+    },
+    {
+     "dir": 4,
+     "label": "LORA_STACK",
+     "name": "LORA_STACK",
+     "shape": 3,
+     "type": "LORA_STACK",
+     "links": []
+    }
+   ],
+   "title": "Power Lora Loader ED · 6-row demo stack",
+   "widgets_values": [
+    {},
+    {
+     "type": "PowerLoraLoaderHeaderWidget"
+    },
+    {
+     "on": true,
+     "lora": "Moss\\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors",
+     "strength": 1.0,
+     "strengthTwo": 1.0
+    },
+    {
+     "on": true,
+     "lora": "Moss\\figz_style-Moss.safetensors",
+     "strength": 0.8,
+     "strengthTwo": 1.0
+    },
+    {
+     "on": true,
+     "lora": "Moss\\cinevivid_mossV1.safetensors",
+     "strength": 0.4,
+     "strengthTwo": 1.0
+    },
+    {
+     "on": true,
+     "lora": "Moss\\cinematic_fantasy_moss_v3.safetensors",
+     "strength": 0.4,
+     "strengthTwo": 1.0
+    },
+    {
+     "on": true,
+     "lora": "Moss\\realistic_v1.safetensors",
+     "strength": 0.2,
+     "strengthTwo": 1.0
+    },
+    {
+     "on": true,
+     "lora": "Moss\\3dcharacter-moss.safetensors",
+     "strength": 0.2,
+     "strengthTwo": 1.0
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "LoRA Weight Normalizer 💬ED",
+   "pos": [
+    1100.0,
+    115.0
+   ],
+   "size": [
+    450,
+    440
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "07d58d1edf99717e0aae109ebb9885a8ea393c34",
+    "Node name for S&R": "LoRA Weight Normalizer 💬ED"
+   },
+   "inputs": [
+    {
+     "label": "lora_pipe",
+     "localized_name": "lora_pipe",
+     "name": "lora_pipe",
+     "type": "ED_LORA_PIPE",
+     "link": 2
+    },
+    {
+     "label": "mode",
+     "localized_name": "mode",
+     "name": "mode",
+     "type": "COMBO",
+     "widget": {
+      "name": "mode"
+     },
+     "link": null
+    },
+    {
+     "label": "min_strength_map",
+     "localized_name": "min_strength_map",
+     "name": "min_strength_map",
+     "type": "FLOAT",
+     "widget": {
+      "name": "min_strength_map"
+     },
+     "link": null
+    },
+    {
+     "label": "target_weight",
+     "localized_name": "target_weight",
+     "name": "target_weight",
+     "type": "FLOAT",
+     "widget": {
+      "name": "target_weight"
+     },
+     "link": null
+    },
+    {
+     "label": "rounding_normalize",
+     "localized_name": "rounding_normalize",
+     "name": "rounding_normalize",
+     "type": "COMBO",
+     "widget": {
+      "name": "rounding_normalize"
+     },
+     "link": null
+    },
+    {
+     "label": "rounding_exclude",
+     "localized_name": "rounding_exclude",
+     "name": "rounding_exclude",
+     "type": "COMBO",
+     "widget": {
+      "name": "rounding_exclude"
+     },
+     "link": null
+    },
+    {
+     "label": "exclude_count",
+     "localized_name": "exclude_count",
+     "name": "exclude_count",
+     "type": "INT",
+     "widget": {
+      "name": "exclude_count"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      4
+     ]
+    },
+    {
+     "label": "INFO",
+     "localized_name": "INFO",
+     "name": "INFO",
+     "type": "STRING",
+     "links": [
+      5
+     ]
+    }
+   ],
+   "title": "LoRA Weight Normalizer ED · auto-reads Power Loader stack",
+   "widgets_values": [
+    "normalize",
+    0.0,
+    2.0,
+    "保留2位小数点",
+    "保留2位小数点",
+    2,
+    "Moss\\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors",
+    true,
+    1.0,
+    "Moss\\figz_style-Moss.safetensors",
+    true,
+    0.5
+   ],
+   "widgets_values_named": {
+    "mode": "normalize",
+    "min_strength_map": 0.0,
+    "target_weight": 2.0,
+    "rounding_normalize": "保留2位小数点",
+    "rounding_exclude": "保留2位小数点",
+    "exclude_count": 2,
+    "exclude_lora_1": "Moss\\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors",
+    "exclude_lora_1_toggle": true,
+    "exclude_lora_1_strength": 1.0,
+    "exclude_lora_2": "Moss\\figz_style-Moss.safetensors",
+    "exclude_lora_2_toggle": true,
+    "exclude_lora_2_strength": 0.5
+   }
+  },
+  {
+   "id": 6,
+   "type": "PreviewAny",
+   "pos": [
+    1100.0,
+    595.0
+   ],
+   "size": [
+    450,
+    290
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.25.0",
+    "Node name for S&R": "PreviewAny",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "version": "7.8",
+     "input_ue_unconnectable": {}
+    }
+   },
+   "inputs": [
+    {
+     "label": "source",
+     "localized_name": "源",
+     "name": "source",
+     "type": "*",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "label": "STRING",
+     "localized_name": "字符串",
+     "name": "STRING",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "widgets_values": [],
+   "widgets_values_named": {},
+   "title": "Normalizer INFO · static stack summary"
+  },
+  {
+   "id": 7,
+   "type": "CLIPTextEncode",
+   "pos": [
+    1610.0,
+    115.0
+   ],
+   "size": [
+    400.0,
+    340.0
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.25.0",
+    "Node name for S&R": "CLIPTextEncode",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "version": "7.8",
+     "input_ue_unconnectable": {}
+    }
+   },
+   "inputs": [
+    {
+     "label": "text",
+     "localized_name": "文本",
+     "name": "text",
+     "type": "STRING",
+     "widget": {
+      "name": "text"
+     },
+     "link": null
+    },
+    {
+     "label": "clip",
+     "localized_name": "clip",
+     "name": "clip",
+     "type": "CLIP",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "label": "CONDITIONING",
+     "localized_name": "条件",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "slot_index": 0,
+     "links": [
+      9,
+      10
+     ]
+    }
+   ],
+   "widgets_values": [
+    "A cinematic portrait of a young woman in a tailored black coat standing on a rainy neon-lit city street at night, soft rim light, reflections on wet pavement, shallow depth of field, realistic skin texture, 85mm lens, photographic, high detail."
+   ],
+   "widgets_values_named": {
+    "text": "A cinematic portrait of a young woman in a tailored black coat standing on a rainy neon-lit city street at night, soft rim light, reflections on wet pavement, shallow depth of field, realistic skin texture, 85mm lens, photographic, high detail."
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 8,
+   "type": "ConditioningZeroOut",
+   "pos": [
+    1610.0,
+    490.0
+   ],
+   "size": [
+    260,
+    70
+   ],
+   "order": 8,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.25.0",
+    "Node name for S&R": "ConditioningZeroOut",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "version": "7.8",
+     "input_ue_unconnectable": {}
+    }
+   },
+   "inputs": [
+    {
+     "label": "conditioning",
+     "localized_name": "条件",
+     "name": "conditioning",
+     "type": "CONDITIONING",
+     "link": 10
+    }
+   ],
+   "outputs": [
+    {
+     "label": "CONDITIONING",
+     "localized_name": "条件",
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      11
+     ]
+    }
+   ],
+   "flags": {}
+  },
+  {
+   "id": 9,
+   "type": "EmptyFlux2LatentImage",
+   "pos": [
+    1610.0,
+    610.0
+   ],
+   "size": [
+    300.0,
+    110.0
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "Node name for S&R": "EmptyFlux2LatentImage"
+   },
+   "inputs": [
+    {
+     "label": "width",
+     "localized_name": "width",
+     "name": "width",
+     "type": "INT",
+     "widget": {
+      "name": "width"
+     },
+     "link": null
+    },
+    {
+     "label": "height",
+     "localized_name": "height",
+     "name": "height",
+     "type": "INT",
+     "widget": {
+      "name": "height"
+     },
+     "link": null
+    },
+    {
+     "label": "batch_size",
+     "localized_name": "batch_size",
+     "name": "batch_size",
+     "type": "INT",
+     "widget": {
+      "name": "batch_size"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "LATENT",
+     "localized_name": "Latent",
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      12
+     ]
+    }
+   ],
+   "widgets_values": [
+    512,
+    768,
+    1
+   ],
+   "widgets_values_named": {
+    "width": 512,
+    "height": 768,
+    "batch_size": 1
+   }
+  },
+  {
+   "id": 10,
+   "type": "Context Big 💬ED",
+   "pos": [
+    2050.0,
+    115.0
+   ],
+   "size": [
+    420.0,
+    760.0
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "ac03a254aa4810bf9b9ba9d215f1c25c7284f97b",
+    "Node name for S&R": "Context Big 💬ED"
+   },
+   "inputs": [
+    {
+     "label": "base_ctx",
+     "localized_name": "base_ctx",
+     "name": "base_ctx",
+     "shape": 7,
+     "type": "RGTHREE_CONTEXT",
+     "link": 3
+    },
+    {
+     "label": "model",
+     "localized_name": "model",
+     "name": "model",
+     "shape": 7,
+     "type": "MODEL",
+     "link": 4
+    },
+    {
+     "label": "clip",
+     "localized_name": "clip",
+     "name": "clip",
+     "shape": 7,
+     "type": "CLIP",
+     "link": 6
+    },
+    {
+     "label": "vae",
+     "localized_name": "vae",
+     "name": "vae",
+     "shape": 7,
+     "type": "VAE",
+     "link": 8
+    },
+    {
+     "label": "positive",
+     "localized_name": "positive",
+     "name": "positive",
+     "shape": 7,
+     "type": "CONDITIONING",
+     "link": 9
+    },
+    {
+     "label": "negative",
+     "localized_name": "negative",
+     "name": "negative",
+     "shape": 7,
+     "type": "CONDITIONING",
+     "link": 11
+    },
+    {
+     "label": "latent",
+     "localized_name": "latent",
+     "name": "latent",
+     "shape": 7,
+     "type": "LATENT",
+     "link": 12
+    },
+    {
+     "label": "images",
+     "localized_name": "images",
+     "name": "images",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": null
+    },
+    {
+     "label": "seed",
+     "localized_name": "seed",
+     "name": "seed",
+     "shape": 7,
+     "type": "INT",
+     "link": null
+    },
+    {
+     "label": "steps",
+     "localized_name": "steps",
+     "name": "steps",
+     "shape": 7,
+     "type": "INT",
+     "link": null
+    },
+    {
+     "label": "step_refiner",
+     "localized_name": "step_refiner",
+     "name": "step_refiner",
+     "shape": 7,
+     "type": "INT",
+     "link": null
+    },
+    {
+     "label": "cfg",
+     "localized_name": "cfg",
+     "name": "cfg",
+     "shape": 7,
+     "type": "FLOAT",
+     "link": null
+    },
+    {
+     "label": "ckpt_name",
+     "localized_name": "ckpt_name",
+     "name": "ckpt_name",
+     "shape": 7,
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "label": "sampler",
+     "localized_name": "sampler",
+     "name": "sampler",
+     "shape": 7,
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "label": "scheduler",
+     "localized_name": "scheduler",
+     "name": "scheduler",
+     "shape": 7,
+     "type": "COMBO",
+     "link": null
+    },
+    {
+     "label": "clip_width",
+     "localized_name": "clip_width",
+     "name": "clip_width",
+     "shape": 7,
+     "type": "INT",
+     "link": null
+    },
+    {
+     "label": "clip_height",
+     "localized_name": "clip_height",
+     "name": "clip_height",
+     "shape": 7,
+     "type": "INT",
+     "link": null
+    },
+    {
+     "label": "text_pos_g",
+     "localized_name": "text_pos_g",
+     "name": "text_pos_g",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "text_pos_l",
+     "localized_name": "text_pos_l",
+     "name": "text_pos_l",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "text_neg_g",
+     "localized_name": "text_neg_g",
+     "name": "text_neg_g",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "text_neg_l",
+     "localized_name": "text_neg_l",
+     "name": "text_neg_l",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "mask",
+     "localized_name": "mask",
+     "name": "mask",
+     "shape": 7,
+     "type": "MASK",
+     "link": null
+    },
+    {
+     "label": "control_net",
+     "localized_name": "control_net",
+     "name": "control_net",
+     "shape": 7,
+     "type": "CONTROL_NET",
+     "link": null
+    },
+    {
+     "label": "lora_stack",
+     "localized_name": "lora_stack",
+     "name": "lora_stack",
+     "shape": 7,
+     "type": "LORA_STACK",
+     "link": null
+    },
+    {
+     "label": "clip_encoder",
+     "localized_name": "clip_encoder",
+     "name": "clip_encoder",
+     "shape": 7,
+     "type": "CLIP_ENCODER",
+     "link": null
+    },
+    {
+     "label": "lora_pipe",
+     "localized_name": "lora_pipe",
+     "name": "lora_pipe",
+     "shape": 7,
+     "type": "ED_LORA_PIPE",
+     "link": null
+    },
+    {
+     "label": "xy_raw_positive",
+     "localized_name": "xy_raw_positive",
+     "name": "xy_raw_positive",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "xy_raw_negative",
+     "localized_name": "xy_raw_negative",
+     "name": "xy_raw_negative",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "cnet_stack",
+     "localized_name": "cnet_stack",
+     "name": "cnet_stack",
+     "shape": 7,
+     "type": "CONTROL_NET_STACK",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "CONTEXT",
+     "localized_name": "CONTEXT",
+     "name": "CONTEXT",
+     "type": "RGTHREE_CONTEXT",
+     "links": [
+      13
+     ]
+    },
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": []
+    },
+    {
+     "label": "CLIP",
+     "localized_name": "CLIP",
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": []
+    },
+    {
+     "label": "VAE",
+     "localized_name": "VAE",
+     "name": "VAE",
+     "type": "VAE",
+     "links": []
+    },
+    {
+     "label": "POSITIVE",
+     "localized_name": "POSITIVE",
+     "name": "POSITIVE",
+     "type": "CONDITIONING",
+     "links": []
+    },
+    {
+     "label": "NEGATIVE",
+     "localized_name": "NEGATIVE",
+     "name": "NEGATIVE",
+     "type": "CONDITIONING",
+     "links": []
+    },
+    {
+     "label": "LATENT",
+     "localized_name": "Latent",
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": []
+    },
+    {
+     "label": "IMAGE",
+     "localized_name": "图像",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": []
+    },
+    {
+     "label": "SEED",
+     "localized_name": "SEED",
+     "name": "SEED",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "STEPS",
+     "localized_name": "STEPS",
+     "name": "STEPS",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "STEP_REFINER",
+     "localized_name": "STEP_REFINER",
+     "name": "STEP_REFINER",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "CFG",
+     "localized_name": "CFG",
+     "name": "CFG",
+     "type": "FLOAT",
+     "links": []
+    },
+    {
+     "label": "CKPT_NAME",
+     "localized_name": "CKPT_NAME",
+     "name": "CKPT_NAME",
+     "type": "COMBO",
+     "links": []
+    },
+    {
+     "label": "SAMPLER",
+     "localized_name": "SAMPLER",
+     "name": "SAMPLER",
+     "type": "COMBO",
+     "links": []
+    },
+    {
+     "label": "SCHEDULER",
+     "localized_name": "SCHEDULER",
+     "name": "SCHEDULER",
+     "type": "COMBO",
+     "links": []
+    },
+    {
+     "label": "CLIP_WIDTH",
+     "localized_name": "CLIP_WIDTH",
+     "name": "CLIP_WIDTH",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "CLIP_HEIGHT",
+     "localized_name": "CLIP_HEIGHT",
+     "name": "CLIP_HEIGHT",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "TEXT_POS_G",
+     "localized_name": "TEXT_POS_G",
+     "name": "TEXT_POS_G",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "TEXT_POS_L",
+     "localized_name": "TEXT_POS_L",
+     "name": "TEXT_POS_L",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "TEXT_NEG_G",
+     "localized_name": "TEXT_NEG_G",
+     "name": "TEXT_NEG_G",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "TEXT_NEG_L",
+     "localized_name": "TEXT_NEG_L",
+     "name": "TEXT_NEG_L",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "MASK",
+     "localized_name": "遮罩",
+     "name": "MASK",
+     "type": "MASK",
+     "links": []
+    },
+    {
+     "label": "CONTROL_NET",
+     "localized_name": "ControlNet",
+     "name": "CONTROL_NET",
+     "type": "CONTROL_NET",
+     "links": []
+    },
+    {
+     "label": "LORA_STACK",
+     "localized_name": "LORA_STACK",
+     "name": "LORA_STACK",
+     "type": "LORA_STACK",
+     "links": []
+    },
+    {
+     "label": "CLIP_ENCODER",
+     "localized_name": "CLIP_ENCODER",
+     "name": "CLIP_ENCODER",
+     "type": "CLIP_ENCODER",
+     "links": []
+    },
+    {
+     "label": "LORA_PIPE",
+     "localized_name": "LORA_PIPE",
+     "name": "LORA_PIPE",
+     "type": "ED_LORA_PIPE",
+     "links": []
+    },
+    {
+     "label": "XY_RAW_POSITIVE",
+     "localized_name": "XY_RAW_POSITIVE",
+     "name": "XY_RAW_POSITIVE",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "XY_RAW_NEGATIVE",
+     "localized_name": "XY_RAW_NEGATIVE",
+     "name": "XY_RAW_NEGATIVE",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "CNET_STACK",
+     "localized_name": "CNET_STACK",
+     "name": "CNET_STACK",
+     "type": "CONTROL_NET_STACK",
+     "links": []
+    }
+   ],
+   "title": "Context Big ED · holds model/clip/vae/prompt/latent"
+  },
+  {
+   "id": 13,
+   "type": "XY Plot",
+   "pos": [
+    3015.0,
+    115.0
+   ],
+   "size": [
+    320.0,
+    235.0
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "legacy-overlay-local",
+    "Node name for S&R": "XY Plot"
+   },
+   "inputs": [
+    {
+     "label": "grid_spacing",
+     "localized_name": "grid_spacing",
+     "name": "grid_spacing",
+     "type": "INT",
+     "widget": {
+      "name": "grid_spacing"
+     },
+     "link": null
+    },
+    {
+     "label": "XY_flip",
+     "localized_name": "XY_flip",
+     "name": "XY_flip",
+     "type": "COMBO",
+     "widget": {
+      "name": "XY_flip"
+     },
+     "link": null
+    },
+    {
+     "label": "Y_label_orientation",
+     "localized_name": "Y_label_orientation",
+     "name": "Y_label_orientation",
+     "type": "COMBO",
+     "widget": {
+      "name": "Y_label_orientation"
+     },
+     "link": null
+    },
+    {
+     "label": "cache_models",
+     "localized_name": "cache_models",
+     "name": "cache_models",
+     "type": "COMBO",
+     "widget": {
+      "name": "cache_models"
+     },
+     "link": null
+    },
+    {
+     "label": "ksampler_output_image",
+     "localized_name": "ksampler_output_image",
+     "name": "ksampler_output_image",
+     "type": "COMBO",
+     "widget": {
+      "name": "ksampler_output_image"
+     },
+     "link": null
+    },
+    {
+     "label": "dependencies",
+     "localized_name": "dependencies",
+     "name": "dependencies",
+     "shape": 7,
+     "type": "DEPENDENCIES",
+     "link": null
+    },
+    {
+     "label": "X",
+     "localized_name": "X",
+     "name": "X",
+     "shape": 7,
+     "type": "XY",
+     "link": 17
+    },
+    {
+     "label": "Y",
+     "localized_name": "Y",
+     "name": "Y",
+     "shape": 7,
+     "type": "XY",
+     "link": 18
+    }
+   ],
+   "outputs": [
+    {
+     "label": "SCRIPT",
+     "localized_name": "SCRIPT",
+     "name": "SCRIPT",
+     "type": "SCRIPT",
+     "links": [
+      14
+     ]
+    }
+   ],
+   "widgets_values": [
+    12,
+    "False",
+    "Vertical",
+    "True",
+    "Plot+Image"
+   ],
+   "widgets_values_named": {
+    "grid_spacing": 12,
+    "XY_flip": "False",
+    "Y_label_orientation": "Vertical",
+    "cache_models": "True",
+    "ksampler_output_image": "Plot+Image"
+   },
+   "color": "#332233",
+   "bgcolor": "#553355",
+   "shape": 1,
+   "title": "XY Plot (ED)"
+  },
+  {
+   "id": 14,
+   "type": "KSampler (Efficient) 💬ED",
+   "pos": [
+    3580.0,
+    115.0
+   ],
+   "size": [
+    340,
+    590
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "2055b61ede4dec0e83ed0f7cfa3e570b91abcd2e",
+    "Node name for S&R": "KSampler (Efficient) 💬ED",
+    "MaskDetailer mode": false,
+    "(MaskDetailer) drop size": 5,
+    "(MaskDetailer) cycle": 1,
+    "(MaskDetailer) inpaint model enable": false,
+    "(MaskDetailer) noise mask feather": 20,
+    "Use tiled VAE decode": false
+   },
+   "inputs": [
+    {
+     "label": "context",
+     "localized_name": "context",
+     "name": "context",
+     "type": "RGTHREE_CONTEXT",
+     "link": 13
+    },
+    {
+     "label": "set_seed_cfg_sampler",
+     "localized_name": "set_seed_cfg_sampler",
+     "name": "set_seed_cfg_sampler",
+     "type": "COMBO",
+     "widget": {
+      "name": "set_seed_cfg_sampler"
+     },
+     "link": null
+    },
+    {
+     "label": "seed",
+     "localized_name": "seed",
+     "name": "seed",
+     "type": "INT",
+     "widget": {
+      "name": "seed"
+     },
+     "link": null
+    },
+    {
+     "label": "steps",
+     "localized_name": "steps",
+     "name": "steps",
+     "type": "INT",
+     "widget": {
+      "name": "steps"
+     },
+     "link": null
+    },
+    {
+     "label": "cfg",
+     "localized_name": "cfg",
+     "name": "cfg",
+     "type": "FLOAT",
+     "widget": {
+      "name": "cfg"
+     },
+     "link": null
+    },
+    {
+     "label": "sampler_name",
+     "localized_name": "sampler_name",
+     "name": "sampler_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "sampler_name"
+     },
+     "link": null
+    },
+    {
+     "label": "scheduler",
+     "localized_name": "scheduler",
+     "name": "scheduler",
+     "type": "COMBO",
+     "widget": {
+      "name": "scheduler"
+     },
+     "link": null
+    },
+    {
+     "label": "denoise",
+     "localized_name": "denoise",
+     "name": "denoise",
+     "type": "FLOAT",
+     "widget": {
+      "name": "denoise"
+     },
+     "link": null
+    },
+    {
+     "label": "guide_size",
+     "localized_name": "guide_size",
+     "name": "guide_size",
+     "shape": 7,
+     "type": "FLOAT",
+     "widget": {
+      "name": "guide_size"
+     },
+     "link": null
+    },
+    {
+     "label": "guide_size_for",
+     "localized_name": "guide_size_for",
+     "name": "guide_size_for",
+     "shape": 7,
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "guide_size_for"
+     },
+     "link": null
+    },
+    {
+     "label": "max_size",
+     "localized_name": "max_size",
+     "name": "max_size",
+     "shape": 7,
+     "type": "FLOAT",
+     "widget": {
+      "name": "max_size"
+     },
+     "link": null
+    },
+    {
+     "label": "feather",
+     "localized_name": "feather",
+     "name": "feather",
+     "shape": 7,
+     "type": "INT",
+     "widget": {
+      "name": "feather"
+     },
+     "link": null
+    },
+    {
+     "label": "crop_factor",
+     "localized_name": "crop_factor",
+     "name": "crop_factor",
+     "shape": 7,
+     "type": "FLOAT",
+     "widget": {
+      "name": "crop_factor"
+     },
+     "link": null
+    },
+    {
+     "label": "positive_opt",
+     "localized_name": "positive_opt",
+     "name": "positive_opt",
+     "shape": 7,
+     "type": "CONDITIONING",
+     "link": null
+    },
+    {
+     "label": "script",
+     "localized_name": "script",
+     "name": "script",
+     "shape": 7,
+     "type": "SCRIPT",
+     "link": 14
+    },
+    {
+     "label": "preview_method",
+     "localized_name": "preview_method",
+     "name": "preview_method",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "preview_method"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "CONTEXT",
+     "localized_name": "CONTEXT",
+     "name": "CONTEXT",
+     "type": "RGTHREE_CONTEXT",
+     "links": []
+    },
+    {
+     "label": "OUTPUT_IMAGE",
+     "localized_name": "OUTPUT_IMAGE",
+     "name": "OUTPUT_IMAGE",
+     "type": "IMAGE",
+     "links": []
+    },
+    {
+     "label": "STEPS_INT",
+     "localized_name": "STEPS_INT",
+     "name": "STEPS_INT",
+     "type": "INT",
+     "links": []
+    },
+    {
+     "label": "XY_PLOT_IMAGE",
+     "localized_name": "XY_PLOT_IMAGE",
+     "name": "XY_PLOT_IMAGE",
+     "type": "IMAGE",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    "from node only",
+    976642874912880,
+    "fixed",
+    4,
+    1.0,
+    "euler",
+    "simple",
+    1.0,
+    512.0,
+    true,
+    1216.0,
+    15,
+    3.0,
+    "none"
+   ],
+   "widgets_values_named": {
+    "set_seed_cfg_sampler": "from node only",
+    "seed": 976642874912880,
+    "control_after_generate": "fixed",
+    "steps": 4,
+    "cfg": 1.0,
+    "sampler_name": "euler",
+    "scheduler": "simple",
+    "denoise": 1.0,
+    "guide_size": 512.0,
+    "guide_size_for": true,
+    "max_size": 1216.0,
+    "feather": 15,
+    "crop_factor": 3.0,
+    "preview_method": "none"
+   },
+   "color": "#232",
+   "bgcolor": "#353",
+   "shape": 1,
+   "title": "KSampler (Efficient) ED · XY script"
+  },
+  {
+   "id": 11,
+   "type": "XY Input: LoRA Sweep 💬ED",
+   "pos": [
+    2580.0,
+    115.0
+   ],
+   "size": [
+    370,
+    310
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "291665c4cbafde628e2482622bb1e79c3b628fa7",
+    "Node name for S&R": "XY Input: LoRA Sweep 💬ED"
+   },
+   "inputs": [
+    {
+     "label": "lora_pipe",
+     "localized_name": "lora_pipe",
+     "name": "lora_pipe",
+     "type": "ED_LORA_PIPE",
+     "link": 15
+    },
+    {
+     "label": "apply_normalizer",
+     "localized_name": "apply_normalizer",
+     "name": "apply_normalizer",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "apply_normalizer"
+     },
+     "link": null
+    },
+    {
+     "label": "batch_count",
+     "localized_name": "batch_count",
+     "name": "batch_count",
+     "type": "INT",
+     "widget": {
+      "name": "batch_count"
+     },
+     "link": null
+    },
+    {
+     "label": "lora_count",
+     "localized_name": "lora_count",
+     "name": "lora_count",
+     "type": "INT",
+     "widget": {
+      "name": "lora_count"
+     },
+     "link": null
+    },
+    {
+     "label": "axis",
+     "localized_name": "axis",
+     "name": "axis",
+     "type": "COMBO",
+     "widget": {
+      "name": "axis"
+     },
+     "link": null
+    },
+    {
+     "label": "script",
+     "localized_name": "script",
+     "name": "script",
+     "shape": 7,
+     "type": "SCRIPT",
+     "link": null
+    },
+    {
+     "label": "scan_lora_first_strength_1",
+     "name": "scan_lora_first_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_first_strength_1"
+     },
+     "link": null
+    },
+    {
+     "label": "scan_lora_last_strength_1",
+     "name": "scan_lora_last_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_last_strength_1"
+     },
+     "link": null
+    },
+    {
+     "label": "scan_lora_clip_first_strength_1",
+     "name": "scan_lora_clip_first_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_clip_first_strength_1"
+     },
+     "link": null
+    },
+    {
+     "label": "scan_lora_clip_last_strength_1",
+     "name": "scan_lora_clip_last_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_clip_last_strength_1"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "SCRIPT",
+     "localized_name": "SCRIPT",
+     "name": "SCRIPT",
+     "type": "SCRIPT",
+     "links": []
+    },
+    {
+     "label": "XY_LORA_PLAN",
+     "localized_name": "XY_LORA_PLAN",
+     "name": "XY_LORA_PLAN",
+     "type": "ED_XY_LORA_PLAN",
+     "links": []
+    },
+    {
+     "label": "XY_AXIS",
+     "localized_name": "XY_AXIS",
+     "name": "XY_AXIS",
+     "type": "XY",
+     "links": [
+      17
+     ]
+    },
+    {
+     "label": "LORA_NAMES",
+     "localized_name": "LORA_NAMES",
+     "name": "LORA_NAMES",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    true,
+    3,
+    1,
+    "X Model",
+    "Moss\\cinevivid_mossV1.safetensors",
+    true,
+    0.2,
+    0.8,
+    1,
+    1
+   ],
+   "widgets_values_named": {
+    "apply_normalizer": true,
+    "batch_count": 3,
+    "lora_count": 1,
+    "axis": "X Model",
+    "scan_lora_name_1": "Moss\\cinevivid_mossV1.safetensors",
+    "scan_lora_1_toggle": true,
+    "scan_lora_first_strength_1": 0.2,
+    "scan_lora_last_strength_1": 0.8,
+    "scan_lora_clip_first_strength_1": 1,
+    "scan_lora_clip_last_strength_1": 1
+   },
+   "title": "XY Input: LoRA Sweep ED · X (cinevivid 0.2→0.8)"
+  },
+  {
+   "id": 12,
+   "type": "XY Input: LoRA Sweep 💬ED",
+   "pos": [
+    2580.0,
+    470.0
+   ],
+   "size": [
+    370,
+    310
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "properties": {
+    "cnr_id": "efficiency-nodes-ED",
+    "ver": "291665c4cbafde628e2482622bb1e79c3b628fa7",
+    "Node name for S&R": "XY Input: LoRA Sweep 💬ED"
+   },
+   "inputs": [
+    {
+     "label": "lora_pipe",
+     "localized_name": "lora_pipe",
+     "name": "lora_pipe",
+     "type": "ED_LORA_PIPE",
+     "link": 16
+    },
+    {
+     "label": "apply_normalizer",
+     "localized_name": "apply_normalizer",
+     "name": "apply_normalizer",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "apply_normalizer"
+     },
+     "link": null
+    },
+    {
+     "label": "batch_count",
+     "localized_name": "batch_count",
+     "name": "batch_count",
+     "type": "INT",
+     "widget": {
+      "name": "batch_count"
+     },
+     "link": null
+    },
+    {
+     "label": "lora_count",
+     "localized_name": "lora_count",
+     "name": "lora_count",
+     "type": "INT",
+     "widget": {
+      "name": "lora_count"
+     },
+     "link": null
+    },
+    {
+     "label": "axis",
+     "localized_name": "axis",
+     "name": "axis",
+     "type": "COMBO",
+     "widget": {
+      "name": "axis"
+     },
+     "link": null
+    },
+    {
+     "label": "script",
+     "localized_name": "script",
+     "name": "script",
+     "shape": 7,
+     "type": "SCRIPT",
+     "link": null
+    },
+    {
+     "label": "scan_lora_first_strength_1",
+     "name": "scan_lora_first_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_first_strength_1"
+     },
+     "link": null
+    },
+    {
+     "label": "scan_lora_last_strength_1",
+     "name": "scan_lora_last_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_last_strength_1"
+     },
+     "link": null
+    },
+    {
+     "label": "scan_lora_clip_first_strength_1",
+     "name": "scan_lora_clip_first_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_clip_first_strength_1"
+     },
+     "link": null
+    },
+    {
+     "label": "scan_lora_clip_last_strength_1",
+     "name": "scan_lora_clip_last_strength_1",
+     "type": "FLOAT",
+     "widget": {
+      "name": "scan_lora_clip_last_strength_1"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "SCRIPT",
+     "localized_name": "SCRIPT",
+     "name": "SCRIPT",
+     "type": "SCRIPT",
+     "links": []
+    },
+    {
+     "label": "XY_LORA_PLAN",
+     "localized_name": "XY_LORA_PLAN",
+     "name": "XY_LORA_PLAN",
+     "type": "ED_XY_LORA_PLAN",
+     "links": []
+    },
+    {
+     "label": "XY_AXIS",
+     "localized_name": "XY_AXIS",
+     "name": "XY_AXIS",
+     "type": "XY",
+     "links": [
+      18
+     ]
+    },
+    {
+     "label": "LORA_NAMES",
+     "localized_name": "LORA_NAMES",
+     "name": "LORA_NAMES",
+     "type": "STRING",
+     "links": []
+    }
+   ],
+   "widgets_values": [
+    true,
+    3,
+    1,
+    "Y Model",
+    "Moss\\cinematic_fantasy_moss_v3.safetensors",
+    true,
+    0.2,
+    0.8,
+    1,
+    1
+   ],
+   "widgets_values_named": {
+    "apply_normalizer": true,
+    "batch_count": 3,
+    "lora_count": 1,
+    "axis": "Y Model",
+    "scan_lora_name_1": "Moss\\cinematic_fantasy_moss_v3.safetensors",
+    "scan_lora_1_toggle": true,
+    "scan_lora_first_strength_1": 0.2,
+    "scan_lora_last_strength_1": 0.8,
+    "scan_lora_clip_first_strength_1": 1,
+    "scan_lora_clip_last_strength_1": 1
+   },
+   "title": "XY Input: LoRA Sweep ED · Y (fantasy 0.2→0.8)"
+  },
+  {
+   "id": 15,
+   "type": "Note",
+   "pos": [
+    2580.0,
+    815.0
+   ],
+   "size": [
+    900.0,
+    300.0
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "properties": {
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "version": "7.8",
+     "input_ue_unconnectable": {}
+    }
+   },
+   "inputs": [],
+   "outputs": [],
+   "title": "说明 · XY 九宫格",
+   "widgets_values": [
+    "XY n×n 网格演练：Normalizer + 双 LoRA Sweep → XY Plot\n\n接线：\nPower Lora Loader ED.LORA_PIPE → 两个 XY Input: LoRA Sweep ED\n  X Sweep（axis = X Model，batch_count = 3）→ XY Plot.X\n  Y Sweep（axis = Y Model，batch_count = 3）→ XY Plot.Y\nXY Plot.SCRIPT → KSampler (Efficient) ED.script\n\n本图设置：\n• 3×3 九宫格：X 扫描 cinevivid（0.2 / 0.5 / 0.8），Y 扫描 cinematic_fantasy\n  （0.2 / 0.5 / 0.8）；两个 Sweep 的 apply_normalizer 均为 true（黄色）。\n• Normalizer：target_weight = 2.00，rounding_normalize = 保留2位小数点。\n  每个格子先把扫描值写回完整栈，再把「未排除 LoRA」归一到总权重 2.00（四舍五入后总权重在 2.00 附近浮动）。\n• 排除行不参与归一化：\n  4step 加速 = 1.00 × 1.00 = 1.00；figz_style = 0.80 × 0.50 = 0.40。\n• 网格横轴 = X Sweep 强度，纵轴 = Y Sweep 强度；格子标签显示原始扫描值，\n  映射后的实际应用强度见 KSampler 日志 [XY-ED-NORM] effective stack。\n\n对比实验：关闭任一/两个 apply_normalizer 开关，可对比原 Sweep 行为；\n把 min_strength_map 设为 >0 可切换为「最低值映射」并忽略 target_weight。"
+   ],
+   "widgets_values_named": {
+    "text": "XY n×n 网格演练：Normalizer + 双 LoRA Sweep → XY Plot\n\n接线：\nPower Lora Loader ED.LORA_PIPE → 两个 XY Input: LoRA Sweep ED\n  X Sweep（axis = X Model，batch_count = 3）→ XY Plot.X\n  Y Sweep（axis = Y Model，batch_count = 3）→ XY Plot.Y\nXY Plot.SCRIPT → KSampler (Efficient) ED.script\n\n本图设置：\n• 3×3 九宫格：X 扫描 cinevivid（0.2 / 0.5 / 0.8），Y 扫描 cinematic_fantasy\n  （0.2 / 0.5 / 0.8）；两个 Sweep 的 apply_normalizer 均为 true（黄色）。\n• Normalizer：target_weight = 2.00，rounding_normalize = 保留2位小数点。\n  每个格子先把扫描值写回完整栈，再把「未排除 LoRA」归一到总权重 2.00（四舍五入后总权重在 2.00 附近浮动）。\n• 排除行不参与归一化：\n  4step 加速 = 1.00 × 1.00 = 1.00；figz_style = 0.80 × 0.50 = 0.40。\n• 网格横轴 = X Sweep 强度，纵轴 = Y Sweep 强度；格子标签显示原始扫描值，\n  映射后的实际应用强度见 KSampler 日志 [XY-ED-NORM] effective stack。\n\n对比实验：关闭任一/两个 apply_normalizer 开关，可对比原 Sweep 行为；\n把 min_strength_map 设为 >0 可切换为「最低值映射」并忽略 target_weight。"
+   },
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   4,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   4,
+   1,
+   5,
+   0,
+   "ED_LORA_PIPE"
+  ],
+  [
+   3,
+   4,
+   0,
+   10,
+   0,
+   "RGTHREE_CONTEXT"
+  ],
+  [
+   4,
+   5,
+   0,
+   10,
+   1,
+   "MODEL"
+  ],
+  [
+   5,
+   5,
+   1,
+   6,
+   0,
+   "STRING"
+  ],
+  [
+   6,
+   2,
+   0,
+   10,
+   2,
+   "CLIP"
+  ],
+  [
+   7,
+   2,
+   0,
+   7,
+   1,
+   "CLIP"
+  ],
+  [
+   8,
+   3,
+   0,
+   10,
+   3,
+   "VAE"
+  ],
+  [
+   9,
+   7,
+   0,
+   10,
+   4,
+   "CONDITIONING"
+  ],
+  [
+   10,
+   7,
+   0,
+   8,
+   0,
+   "CONDITIONING"
+  ],
+  [
+   11,
+   8,
+   0,
+   10,
+   5,
+   "CONDITIONING"
+  ],
+  [
+   12,
+   9,
+   0,
+   10,
+   6,
+   "LATENT"
+  ],
+  [
+   13,
+   10,
+   0,
+   14,
+   0,
+   "RGTHREE_CONTEXT"
+  ],
+  [
+   14,
+   13,
+   0,
+   14,
+   14,
+   "SCRIPT"
+  ],
+  [
+   15,
+   4,
+   1,
+   11,
+   0,
+   "ED_LORA_PIPE"
+  ],
+  [
+   16,
+   4,
+   1,
+   12,
+   0,
+   "ED_LORA_PIPE"
+  ],
+  [
+   17,
+   11,
+   2,
+   13,
+   6,
+   "XY"
+  ],
+  [
+   18,
+   12,
+   2,
+   13,
+   7,
+   "XY"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "1 · Loaders (MOSS demo)",
+   "bounding": [
+    30.0,
+    40.0,
+    460.0,
+    460.0
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "2 · Power Lora Loader ED · 6-row demo stack",
+   "bounding": [
+    520.0,
+    40.0,
+    520.0,
+    510.0
+   ],
+   "color": "#8a6d3b",
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "3 · LoRA Weight Normalizer ED · auto-read stack + INFO",
+   "bounding": [
+    1060.0,
+    40.0,
+    510.0,
+    880.0
+   ],
+   "color": "#5b7f3a",
+   "flags": {}
+  },
+  {
+   "id": 4,
+   "title": "4 · Prompt & Context Big ED",
+   "bounding": [
+    1590.0,
+    40.0,
+    920.0,
+    880.0
+   ],
+   "color": "#6a4c93",
+   "flags": {}
+  },
+  {
+   "id": 5,
+   "title": "5 · XY: n×n grid (X Sweep + Y Sweep → XY Plot)",
+   "bounding": [
+    2540.0,
+    40.0,
+    980.0,
+    1080.0
+   ],
+   "color": "#a04b3b",
+   "flags": {}
+  },
+  {
+   "id": 6,
+   "title": "6 · Sampler (Efficient) ED",
+   "bounding": [
+    3550.0,
+    40.0,
+    420.0,
+    700.0
+   ],
+   "color": "#2f6f78",
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.72,
+   "offset": [
+    40.0,
+    48.0
+   ]
+  }
+ },
+ "version": 0.4
+}
