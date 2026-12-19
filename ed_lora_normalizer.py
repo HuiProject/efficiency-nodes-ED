@@ -31,6 +31,8 @@ ROUNDING_OPTIONS = ("关闭", "保留1位小数点", "保留2位小数点")
 DEFAULT_EXCLUDE_STRENGTH = 1.0
 EXCLUDE_STRENGTH_MIN = 0.0
 EXCLUDE_STRENGTH_MAX = 10.0
+DEFAULT_MIN_STRENGTH_MAP = 0.0
+MIN_STRENGTH_MAP_MAX = 10.0
 _ROUNDING_ALIASES = {
     "关闭": None, "off": None, "none": None, "disabled": None, "0": None, "": None,
     "保留1位小数点": 1, "保留1位小数": 1, "1位": 1, "1位小数": 1, "1": 1,
@@ -99,6 +101,22 @@ def resolve_exclude_strength(value, default=DEFAULT_EXCLUDE_STRENGTH):
     if not math.isfinite(number):
         return float(default)
     return max(EXCLUDE_STRENGTH_MIN, min(EXCLUDE_STRENGTH_MAX, number))
+
+
+# <0c> LoRA 最低值映射：0=关闭；>0 时把 normalize 堆栈里最小的原强度映射到该值，
+# 其余行按比例 min_value × (原强度 / 最小原强度) 映射（如 0.2→0.05、0.4→0.1）。
+# 开启后优先级高于 target_weight（不再按 target_weight 归一化），且只影响 normalize 的 LoRA。
+def resolve_min_strength_map(value, default=DEFAULT_MIN_STRENGTH_MAP):
+    """Return a clamped min-strength mapping value (0 = disabled, max 10)."""
+    if value in (None, ""):
+        return float(default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    if not math.isfinite(number):
+        return float(default)
+    return max(0.0, min(MIN_STRENGTH_MAP_MAX, number))
 
 
 # <1> 只读取 exclude_count 以内的排除行；"None"/空值/关闭开关的行不进入计划。
@@ -192,7 +210,8 @@ def resolve_exclusions(row_names, available_loras=None, stack=None):
 # rounding_exclude 对排除行最终值（原强度 × 倍率）做 1/2 位四舍五入；关闭则不改。
 def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
                           excluded_keys=(), rounding_normalize="关闭",
-                          rounding_exclude="关闭", excluded_multipliers=None):
+                          rounding_exclude="关闭", excluded_multipliers=None,
+                          min_strength_map=0.0):
     """Build the deterministic apply plan for an enabled pipe stack.
 
     ``stack`` rows are ``(name, model_strength, clip_strength)`` in Power
@@ -202,9 +221,16 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     both accept ``ROUNDING_OPTIONS`` (关闭 keeps full precision).
     ``excluded_multipliers`` maps excluded keys to a per-row multiplier
     (default 1.0) multiplied with the stack model strength, e.g. 0.8 x 0.5=0.4.
+    ``min_strength_map`` (default 0 = off) maps the smallest included source
+    strength to that value and scales every included row proportionally
+    (``min_value x source / min_source``, e.g. 0.2->0.05 and 0.4->0.1).  When
+    active in normalize mode it takes priority over ``target_weight`` (target
+    is not used for scaling); excluded rows and blend mode are unaffected.
 
     Plan keys:
       mode, target_weight, original_total, factor
+      min_strength_map, min_strength_map_active, min_source_strength
+      normalization_basis  "min_strength_map" or "target_weight"
       rounding_normalize / rounding_normalize_digits
       rounding_exclude / rounding_exclude_digits
       items            stack order dicts:
@@ -220,6 +246,7 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         raise ValueError(f"mode 必须是 {VALID_MODES} 之一，收到 {mode!r}")
     normalize_digits, normalize_label = resolve_rounding(rounding_normalize)
     exclude_digits, exclude_label = resolve_rounding(rounding_exclude)
+    min_map = resolve_min_strength_map(min_strength_map)
     try:
         target = float(target_weight if target_weight is not None else 1.0)
     except (TypeError, ValueError):
@@ -260,13 +287,33 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     excluded_items = [row for row in items if row["excluded"]]
     included_total = sum(abs(row["source"]) for row in included)
     factor = 1.0
+    min_map_active = False
+    min_source_strength = None
+    min_map_missing_source = False
     if resolved_mode == "normalize":
-        if included_total > _EPS:
+        if min_map > _EPS:
+            positive_sources = [
+                abs(row["source"]) for row in included if abs(row["source"]) > _EPS
+            ]
+            if positive_sources:
+                min_source_strength = min(positive_sources)
+                factor = min_map / min_source_strength
+                min_map_active = True
+                for row in included:
+                    row["applied"] = round_strength(row["source"] * factor, normalize_digits)
+            else:
+                min_map_missing_source = True
+                if included_total > _EPS:
+                    factor = target / included_total
+                    for row in included:
+                        row["applied"] = round_strength(row["source"] * factor, normalize_digits)
+        elif included_total > _EPS:
             factor = target / included_total
             for row in included:
                 row["applied"] = round_strength(row["source"] * factor, normalize_digits)
     else:
         # blend：排除行按原强度×倍率保留，非排除行合并成一个 LoRA 以（可选舍入后的）target_weight 应用。
+        # 最低值映射只影响 normalize 的 LoRA 强度，blend 的合并比例与目标强度不变。
         for row in included:
             row["applied"] = 0.0
 
@@ -281,6 +328,8 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
     warnings = []
     if not items:
         warnings.append("Power Loader pipe stack is empty (all rows off?)")
+    elif min_map_missing_source:
+        warnings.append("min strength mapping ignored: included LoRAs have no positive strength")
     elif included and included_total <= _EPS:
         warnings.append("included LoRAs total strength is 0; normalize factor stays 1.0")
     if not included and items:
@@ -294,6 +343,10 @@ def build_normalizer_plan(stack, mode="normalize", target_weight=1.0,
         "target_weight": target,
         "original_total": included_total,
         "factor": factor,
+        "min_strength_map": min_map,
+        "min_strength_map_active": min_map_active,
+        "min_source_strength": min_source_strength,
+        "normalization_basis": "min_strength_map" if min_map_active else "target_weight",
         "rounding_normalize": normalize_label,
         "rounding_normalize_digits": normalize_digits,
         "rounding_exclude": exclude_label,
@@ -336,16 +389,31 @@ def format_normalizer_report(plan, unknown_excludes=()):
     excluded_count = plan.get("excluded_count", len(plan["excluded_names"]))
 
     if mode == "normalize":
+        min_map_active = bool(plan.get("min_strength_map_active"))
         lines.append("=== NORMALIZE MODE ===")
         lines.append(f"Total LoRAs: {total_count}")
         lines.append(f"Normalizing LoRAs: {included_count}")
         lines.append(f"Excluded LoRAs: {excluded_count}")
+        if min_map_active:
+            lines.append(
+                f"Min Strength Mapping: {plan.get('min_strength_map', 0.0):.2f} "
+                f"(priority before Target Total Weight; target_weight ignored)"
+            )
         lines.append(f"Target Total Weight: {plan['target_weight']:.2f}")
         lines.append(f"Original Total (included): {plan['original_total']:.4f}")
-        lines.append(f"Normalization Factor: {plan['factor']:.4f}")
+        if min_map_active:
+            lines.append(
+                f"Mapped Minimum Source Strength: {plan.get('min_source_strength') or 0.0:.4f}"
+            )
+            lines.append(f"Minimum Map Factor: {plan['factor']:.4f}")
+        else:
+            lines.append(f"Normalization Factor: {plan['factor']:.4f}")
         lines.append(f"Strength Rounding (Normalizing LoRAs): {normalize_label}")
         lines.append(f"Strength Rounding (Excluded LoRAs): {exclude_label}")
-        if normalize_digits is None:
+        if min_map_active:
+            total_label = "Applied Total (min-mapped, rounded)" if normalize_digits is not None else "Applied Total (min-mapped)"
+            lines.append(f"{total_label}: {plan['applied_total']:.4f}")
+        elif normalize_digits is None:
             lines.append(f"Applied Total (included): {plan['applied_total']:.4f}")
         else:
             delta = plan["applied_total"] - plan["target_weight"]

@@ -3773,9 +3773,18 @@ class LoRAWeightNormalizerED:
                     "tooltip": "normalize: 缩放 LoRA 强度使（未排除行）总权重=target_weight；"
                                "blend: 把未排除行按相对权重合并成一个 LoRA 再以 target_weight 应用。",
                 }),
+                "min_strength_map": ("FLOAT", {
+                    "default": 0.0, "min": 0.0, "max": 10.0, "step": 0.01,
+                    "tooltip": "LoRA 最低值映射：0=关闭（默认）；>0 时把 Normalize 堆栈里最小的原强度"
+                               "映射到该值，其余按 min × (原强度/最小原强度) 等比映射"
+                               "（如最小 0.2→0.05，0.4→0.1）。优先级高于 target_weight"
+                               "（开启后不再按 target_weight 归一化）；只影响 Normalize 的 LoRA，"
+                               "不影响排除行，也不改变 blend 的合并比例。",
+                }),
                 "target_weight": ("FLOAT", {
                     "default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01,
-                    "tooltip": "normalize: 归一化后的总权重；blend: 合并 LoRA 的强度。",
+                    "tooltip": "normalize: 归一化后的总权重（min_strength_map > 0 时不生效）；"
+                               "blend: 合并 LoRA 的强度。",
                 }),
                 "rounding_normalize": (list(NORM_ROUNDING_OPTIONS), {
                     "default": "关闭",
@@ -3807,8 +3816,9 @@ class LoRAWeightNormalizerED:
     CATEGORY = "Efficiency Nodes/Loaders"
     DESCRIPTION = (
         "复刻 Star LoRA Weight Normalizer：从 Power Lora Loader ED 的 LORA_PIPE 自动读取"
-        "启用堆栈与强度，按 mode/target_weight 归一化；排除行按原强度 × 每行倍率"
-        "（默认 1.0，如 0.8×0.5=0.4）单独应用。"
+        "启用堆栈与强度，按 mode/target_weight 归一化；min_strength_map>0 时改为按"
+        "最低值映射（最小原强度映射到该值，优先级高于 target_weight）；排除行按"
+        "原强度 × 每行倍率（默认 1.0，如 0.8×0.5=0.4）单独应用。"
     )
 
     @staticmethod
@@ -3847,9 +3857,9 @@ class LoRAWeightNormalizerED:
                   f"(first: {skipped[:3]})")
         return merged
 
-    def apply_normalized(self, lora_pipe, mode="normalize", target_weight=1.0,
-                         rounding_normalize="关闭", rounding_exclude="关闭",
-                         exclude_count=0, **kwargs):
+    def apply_normalized(self, lora_pipe, mode="normalize", min_strength_map=0.0,
+                         target_weight=1.0, rounding_normalize="关闭",
+                         rounding_exclude="关闭", exclude_count=0, **kwargs):
         # 兼容旧版单参数 rounding：按旧五档映射到两个新参数（仅当调用方仍传旧键时）。
         legacy_rounding = kwargs.pop("rounding", None)
         if legacy_rounding is not None:
@@ -3880,10 +3890,14 @@ class LoRAWeightNormalizerED:
             rounding_normalize=rounding_normalize,
             rounding_exclude=rounding_exclude,
             excluded_multipliers=multipliers,
+            min_strength_map=min_strength_map,
         )
         print(
             f"[ED-CORE] LoRA Weight Normalizer mode={plan['mode']} "
-            f"target={plan['target_weight']:.2f} pipe={pipe.fingerprint} "
+            f"target={plan['target_weight']:.2f} "
+            f"min_map={plan['min_strength_map']:.2f}"
+            f"{'(active)' if plan['min_strength_map_active'] else ''} "
+            f"pipe={pipe.fingerprint} "
             f"stack={len(pipe.stack)} included={len(plan['included_names'])} "
             f"excluded={len(plan['excluded_names'])} factor={plan['factor']:.4f} "
             f"rounding_norm={plan['rounding_normalize']} "

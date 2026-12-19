@@ -1,11 +1,11 @@
 import unittest
 
 from ed_lora_normalizer import (
-    DEFAULT_EXCLUDE_STRENGTH, EXCLUDE_STRENGTH_MAX, EXCLUDE_STRENGTH_MIN,
-    MAX_EXCLUDE_LORAS, ROUNDING_OPTIONS, build_normalizer_plan,
+    DEFAULT_EXCLUDE_STRENGTH, DEFAULT_MIN_STRENGTH_MAP, EXCLUDE_STRENGTH_MAX,
+    EXCLUDE_STRENGTH_MIN, MAX_EXCLUDE_LORAS, ROUNDING_OPTIONS, build_normalizer_plan,
     format_normalizer_report, legacy_rounding_pair, parse_exclude_rows,
     resolve_exclude_plan, resolve_exclude_strength, resolve_exclusions,
-    resolve_rounding, round_strength,
+    resolve_min_strength_map, resolve_rounding, round_strength,
 )
 
 
@@ -336,6 +336,115 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertIn("[excluded] Moss\\excl.safetensors: 0.800 x 0.33 -> 0.3", blend_report)
         self.assertIn("blended result applied at strength: 0.38", blend_report)
 
+    def test_resolve_min_strength_map_defaults_and_clamps(self):
+        self.assertEqual(DEFAULT_MIN_STRENGTH_MAP, 0.0)
+        self.assertEqual(resolve_min_strength_map(None), 0.0)
+        self.assertEqual(resolve_min_strength_map(""), 0.0)
+        self.assertEqual(resolve_min_strength_map("bogus"), 0.0)
+        self.assertEqual(resolve_min_strength_map("nan"), 0.0)
+        self.assertEqual(resolve_min_strength_map(-1), 0.0)
+        self.assertEqual(resolve_min_strength_map("0.05"), 0.05)
+        self.assertEqual(resolve_min_strength_map(99), 10.0)
+
+    def test_min_strength_map_disabled_zero_matches_target_normalization(self):
+        stack = [("Moss\\a.safetensors", 0.2, 1.0), ("Moss\\b.safetensors", 0.4, 1.0)]
+        plan = build_normalizer_plan(stack, "normalize", 1.0, ())
+        self.assertFalse(plan["min_strength_map_active"])
+        self.assertEqual(plan["min_strength_map"], 0.0)
+        self.assertEqual(plan["normalization_basis"], "target_weight")
+        self.assertAlmostEqual(plan["factor"], 1.0 / 0.6)
+        self.assertAlmostEqual(plan["items"][0]["applied"], 0.2 / 0.6)
+        self.assertAlmostEqual(plan["items"][1]["applied"], 0.4 / 0.6)
+
+    def test_min_strength_map_user_example_and_priority_over_target(self):
+        stack = [
+            ("Moss\\cinevivid_mossV1.safetensors", 0.2, 1.0),
+            ("Moss\\cinematic_fantasy_moss_v3.safetensors", 0.4, 1.0),
+        ]
+        plan = build_normalizer_plan(stack, "normalize", 6.0, (), min_strength_map=0.05)
+        self.assertTrue(plan["min_strength_map_active"])
+        self.assertEqual(plan["min_strength_map"], 0.05)
+        self.assertEqual(plan["normalization_basis"], "min_strength_map")
+        self.assertAlmostEqual(plan["min_source_strength"], 0.2)
+        self.assertAlmostEqual(plan["factor"], 0.25)
+        by_name = {item["name"]: item for item in plan["items"]}
+        self.assertAlmostEqual(by_name["Moss\\cinevivid_mossV1.safetensors"]["applied"], 0.05)
+        self.assertAlmostEqual(by_name["Moss\\cinematic_fantasy_moss_v3.safetensors"]["applied"], 0.1)
+        self.assertAlmostEqual(plan["applied_total"], 0.15)
+        # 优先级高于 target_weight：target 6.0 / 8.0 / 0.5 结果完全一致
+        for other_target in (8.0, 0.5):
+            other = build_normalizer_plan(stack, "normalize", other_target, (), min_strength_map=0.05)
+            self.assertEqual([i["applied"] for i in other["items"]],
+                             [i["applied"] for i in plan["items"]])
+        report = format_normalizer_report(plan)
+        lines = report.splitlines()
+        i_map = next(i for i, line in enumerate(lines) if line.startswith("Min Strength Mapping:"))
+        i_target = next(i for i, line in enumerate(lines) if line.startswith("Target Total Weight:"))
+        self.assertLess(i_map, i_target)
+        self.assertIn("Min Strength Mapping: 0.05", report)
+        self.assertIn("Mapped Minimum Source Strength: 0.2000", report)
+        self.assertIn("Minimum Map Factor: 0.2500", report)
+        self.assertIn("0.200 -> 0.050", report)
+        self.assertIn("0.400 -> 0.100", report)
+        self.assertIn("Applied Total (min-mapped): 0.1500", report)
+        self.assertNotIn("Normalization Factor:", report)
+
+    def test_min_strength_map_only_affects_normalize_lora_not_excluded_or_blend(self):
+        stack = [
+            ("Moss\\a.safetensors", 0.2, 1.0),
+            ("Moss\\b.safetensors", 0.4, 1.0),
+            ("Moss\\excl.safetensors", 0.8, 1.0),
+        ]
+        keys, _, multipliers, _ = resolve_exclude_plan(
+            [(1, "Moss\\excl.safetensors", 0.33)], stack=stack
+        )
+        plan = build_normalizer_plan(
+            stack, "normalize", 6.0, keys, excluded_multipliers=multipliers,
+            min_strength_map=0.05,
+        )
+        by_name = {item["name"]: item for item in plan["items"]}
+        self.assertAlmostEqual(by_name["Moss\\a.safetensors"]["applied"], 0.05)
+        self.assertAlmostEqual(by_name["Moss\\b.safetensors"]["applied"], 0.1)
+        # 排除行不受最低值映射影响（仍 0.8 × 0.33 = 0.264）
+        self.assertAlmostEqual(by_name["Moss\\excl.safetensors"]["applied"], 0.264)
+        self.assertAlmostEqual(plan["applied_total"], 0.15)
+        self.assertAlmostEqual(plan["excluded_final_total"], 0.264)
+
+        # blend 模式不应用 min map（合并比例与 target 不变）
+        blend_plan = build_normalizer_plan(
+            stack, "blend", 0.8, keys, excluded_multipliers=multipliers,
+            min_strength_map=0.05,
+        )
+        self.assertFalse(blend_plan["min_strength_map_active"])
+        self.assertEqual(blend_plan["normalization_basis"], "target_weight")
+        self.assertAlmostEqual(blend_plan["blend_rows"][0][1], 1.0 / 3.0)
+        self.assertAlmostEqual(blend_plan["blend_rows"][1][1], 2.0 / 3.0)
+        self.assertAlmostEqual(blend_plan["applied_target_weight"], 0.8)
+
+    def test_min_strength_map_with_normalize_rounding(self):
+        stack = [
+            ("Moss\\a.safetensors", 0.2, 1.0),
+            ("Moss\\b.safetensors", 0.3, 1.0),
+            ("Moss\\c.safetensors", 0.4, 1.0),
+        ]
+        plan = build_normalizer_plan(
+            stack, "normalize", 6.0, (),
+            rounding_normalize="保留2位小数点", min_strength_map=0.05,
+        )
+        # factor 0.25 -> 0.05 / 0.075(->0.08) / 0.1
+        self.assertEqual([i["applied"] for i in plan["items"]], [0.05, 0.08, 0.1])
+        self.assertAlmostEqual(plan["applied_total"], 0.23)
+        report = format_normalizer_report(plan)
+        self.assertIn("Applied Total (min-mapped, rounded): 0.2300", report)
+        self.assertIn("0.300 -> 0.08", report)
+
+    def test_min_strength_map_zero_strength_stack_falls_back_safely(self):
+        stack = [("Moss\\zero.safetensors", 0.0, 1.0)]
+        plan = build_normalizer_plan(stack, "normalize", 1.0, (), min_strength_map=0.05)
+        self.assertFalse(plan["min_strength_map_active"])
+        self.assertIsNone(plan["min_source_strength"])
+        self.assertTrue(any("min strength mapping ignored" in w for w in plan["warnings"]))
+
     def test_report_mentions_target_factor_and_excluded_rows(self):
         keys, _, _ = resolve_exclusions([self.accel], stack=self.stack)
         plan = build_normalizer_plan(self.stack, "normalize", 2.0, keys)
@@ -430,10 +539,13 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertIs(NODE_CLASS_MAPPINGS.get("LoRA Weight Normalizer 💬ED"), LoRAWeightNormalizerED)
         types = LoRAWeightNormalizerED.INPUT_TYPES()
         self.assertEqual(list(types["required"]),
-                         ["lora_pipe", "mode", "target_weight",
+                         ["lora_pipe", "mode", "min_strength_map", "target_weight",
                           "rounding_normalize", "rounding_exclude", "exclude_count"])
         self.assertEqual(types["required"]["lora_pipe"][0], "ED_LORA_PIPE")
         self.assertEqual(types["required"]["mode"][0], ["normalize", "blend"])
+        self.assertEqual(types["required"]["min_strength_map"][0], "FLOAT")
+        self.assertEqual(types["required"]["min_strength_map"][1]["default"], 0.0)
+        self.assertEqual(types["required"]["min_strength_map"][1]["min"], 0.0)
         for rounding_key in ("rounding_normalize", "rounding_exclude"):
             self.assertEqual(types["required"][rounding_key][0],
                              ["关闭", "保留1位小数点", "保留2位小数点"])

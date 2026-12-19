@@ -24,7 +24,8 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 |---|---|
 | `lora_pipe` | `ED_LORA_PIPE`，来自 `Power Lora Loader 💬ED`（也必须连接它的 `model` 输入） |
 | `mode` | `normalize`（缩放强度使未排除行总权重 = `target_weight`）或 `blend`（把未排除行按相对权重平均合并成一个 LoRA，再以 `target_weight` 应用） |
-| `target_weight` | 0–10，默认 1.0 |
+| `min_strength_map` | **LoRA 最低值映射**（位于 `target_weight` 上方）：默认 `0` 表示关闭；`>0` 时把 **Normalize 的 LoRA** 中最小的原强度映射到该值，其余按 `最低值 × (原强度 / 最小原强度)` 等比映射。例：最低值 `0.05`、堆栈里最小原强度 `0.2` → `0.200 -> 0.05`；`0.400` 是它的 2 倍 → `0.05 × (0.4/0.2) = 0.1`。**开启后优先级高于 `target_weight`**（不再按 target_weight 归一化，target 设置被忽略）；只影响 Normalize 的 LoRA，不影响排除行，也不改变 `blend` 的合并比例。 |
+| `target_weight` | 0–10，默认 1.0；当 `min_strength_map > 0` 且 mode=normalize 时不参与缩放 |
 | `rounding_normalize` | Normalize 的 LoRA 强度四舍五入（在 `target_weight` 下方）：`关闭`（默认，全精度）/ `保留1位小数点` / `保留2位小数点`。作用于未排除行归一化后的应用强度（blend 模式作用于合并体的 `target_weight`），十进制半进位；开启后应用总权重会在 `target_weight` 附近浮动。例（factor 0.64）：`0.200 -> 0.128` 保留2位=`0.13`、保留1位=`0.1`；`0.400 -> 0.256` 保留2位=`0.26`、保留1位=`0.3`。不影响排除行。 |
 | `rounding_exclude` | 排除的 LoRA 最终值四舍五入（位于 `rounding_normalize` 下方）：`关闭`（默认，全精度）/ `保留1位小数点` / `保留2位小数点`。作用于排除行最终强度 = Power Loader 原强度 × 该行倍率（如 `0.800×0.33=0.264` → 保留2位=`0.26`、保留1位=`0.3`）。与 `rounding_normalize` 相互独立，可任意组合。 |
 | `exclude_count` | 排除行数量（0–50）；前端 `＋ 排除 LoRA` / `－ 排除 LoRA` 按钮与数字控件均可调整 |
@@ -71,6 +72,39 @@ Applied LoRAs:
 - `blend` 模式下：排除行先按「原强度 × 倍率」应用，未排除行按 `abs(strength)/sum(abs)`
   加权合并后以 `target_weight` 应用（与 Star 的 blend 张量级合并一致）。
 - 模型侧只应用 MODEL（与 Star 节点一致，不返回 CLIP）。
+
+## 最低值映射（min_strength_map）
+
+`min_strength_map` 默认 `0`（关闭，走原来的 `target_weight / included_total` 归一化）。
+设为大于 0 的值（例如 `0.05`）后，在 `normalize` 模式下：
+
+1. 取参与 Normalize 的 LoRA（不含排除行）中**最小的原强度** `min_source`；
+2. 缩放系数 `factor = min_strength_map / min_source`；
+3. 每行应用强度 = `round(source × factor)`（再按 `rounding_normalize` 舍入）。
+
+例：`min_strength_map=0.05`，最小原强度 `0.2` → `factor=0.25`：
+
+```text
+Total LoRAs: 2
+Normalizing LoRAs: 2
+Excluded LoRAs: 0
+Min Strength Mapping: 0.05 (priority before Target Total Weight; target_weight ignored)
+Target Total Weight: 6.00
+Original Total (included): 0.6000
+Mapped Minimum Source Strength: 0.2000
+Minimum Map Factor: 0.2500
+Strength Rounding (Normalizing LoRAs): 关闭
+Strength Rounding (Excluded LoRAs): 关闭
+Applied Total (min-mapped): 0.1500
+Applied LoRAs:
+  Moss\cinevivid_mossV1.safetensors: 0.200 -> 0.050
+  Moss\cinematic_fantasy_moss_v3.safetensors: 0.400 -> 0.100
+```
+
+- 该参数**优先级高于 `target_weight`**：开启后 target 不再参与计算（不同 target 得到完全相同的应用强度，总权重随堆栈比例自然浮动）。
+- **只影响 Normalize 的 LoRA**：排除行仍按 `原强度 × 该行倍率` 单独应用；`blend` 模式忽略该参数（合并权重只看相对比例）。
+- 与 `rounding_normalize` 可叠加：映射后的强度再按 1/2 位小数四舍五入。
+- 若 Normalize 的 LoRA 全为 0 强度或无参与行，则映射不激活并在 INFO 给出 warning。
 
 ## 边界日志
 

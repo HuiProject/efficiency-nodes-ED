@@ -2,9 +2,9 @@ import { app } from "../../scripts/app.js";
 
 // ED-owned LoRA Weight Normalizer UI.
 //
-// The backend node declares `mode`, `target_weight`, `rounding_normalize`,
-// `rounding_exclude` and `exclude_count`.  Every exclude row below is a group
-// of real node-owned LiteGraph widgets:
+// The backend node declares `mode`, `min_strength_map`, `target_weight`,
+// `rounding_normalize`, `rounding_exclude` and `exclude_count`.  Every exclude
+// row below is a group of real node-owned LiteGraph widgets:
 //   exclude_lora_N          combined toggle + name + strength bar (ed_norm_lora_row)
 //   exclude_lora_N_toggle   hidden boolean toggle (serialized, like Sweep)
 //   exclude_lora_N_strength hidden number multiplier (default 1.0, serialized;
@@ -453,56 +453,85 @@ function setRoundingWidget(node, name, value, fallback = "关闭") {
     target.value = ROUNDING_OPTIONS.includes(value) ? value : fallback;
 }
 
+function setMinStrengthMapWidget(node, value) {
+    const target = widget(node, "min_strength_map");
+    if (!target) return;
+    const parsed = Number(value);
+    target.value = Number.isFinite(parsed) ? Math.max(0, Math.min(10, parsed)) : 0;
+}
+
 function restoreSavedRows(node) {
     if (node.__edNormRowsRestored) return;
     const saved = node.__edNormSavedValues;
     const named = node.__edNormSavedNamed;
     const countWidget = widget(node, "exclude_count");
     let count = Number(countWidget?.value);
-    let prefix = 5;
+    let prefix = 6;
     let tail = [];
-    let layout = "split";
-    let roundingNormalize;
-    let roundingExclude;
+    let layout = "min";
+    let modeValue;
+    let minStrengthMap = 0;
+    let targetWeight;
+    let roundingNormalize = "关闭";
+    let roundingExclude = "关闭";
 
-    // Current format: widgets_values = [mode, target_weight,
+    // Current format: widgets_values = [mode, min_strength_map, target_weight,
     // rounding_normalize, rounding_exclude, exclude_count,
     // exclude_lora_1, exclude_lora_1_toggle, exclude_lora_1_strength, ...].
-    // Older saves are migrated: single `rounding`
-    // ([mode, target_weight, rounding, exclude_count, ...], including the old
-    // （含排除） options) and pre-rounding saves
+    // Older saves are migrated: split rounding without min_strength_map
+    // ([mode, target_weight, rounding_normalize, rounding_exclude, ...]),
+    // single `rounding` ([mode, target_weight, rounding, exclude_count, ...],
+    // including old （含排除） options) and pre-rounding saves
     // ([mode, target_weight, exclude_count, ...]); row tails may still be
     // (name, toggle) pairs or bare names.
     if (Array.isArray(saved)) {
-        if (saved[0] !== undefined && widget(node, "mode")) widget(node, "mode").value = saved[0];
-        if (saved[1] !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = saved[1];
-        if (typeof saved[3] === "string" && ROUNDING_OPTIONS.includes(saved[3])) {
+        const isMinLayout = typeof saved[1] === "number" &&
+            typeof saved[2] === "number" &&
+            typeof saved[3] === "string" && ROUNDING_OPTIONS.includes(saved[3]) &&
+            typeof saved[4] === "string" && ROUNDING_OPTIONS.includes(saved[4]);
+        const isSplitLayout = typeof saved[2] === "string" && ROUNDING_OPTIONS.includes(saved[2]) &&
+            typeof saved[3] === "string" && ROUNDING_OPTIONS.includes(saved[3]);
+        const isSingleLayout = typeof saved[2] === "string" &&
+            (ROUNDING_OPTIONS.includes(saved[2]) || splitLegacyRounding(saved[2]));
+        if (isMinLayout) {
+            layout = "min";
+            prefix = 6;
+        } else if (isSplitLayout) {
             layout = "split";
             prefix = 5;
-        } else if (typeof saved[2] === "string" &&
-                   (ROUNDING_OPTIONS.includes(saved[2]) || splitLegacyRounding(saved[2]))) {
+        } else if (isSingleLayout) {
             layout = "single";
             prefix = 4;
         } else {
             layout = "legacy";
             prefix = 3;
         }
-        if (Number.isFinite(Number(saved[prefix - 1]))) count = Number(saved[prefix - 1]);
-        tail = saved.slice(prefix);
-        if (layout === "split") {
+        if (saved[0] !== undefined) modeValue = saved[0];
+        if (layout === "min") {
+            minStrengthMap = saved[1];
+            targetWeight = saved[2];
+            roundingNormalize = saved[3];
+            roundingExclude = saved[4];
+        } else if (layout === "split") {
+            targetWeight = saved[1];
             roundingNormalize = saved[2];
             roundingExclude = saved[3];
         } else if (layout === "single") {
+            targetWeight = saved[1];
             const pair = splitLegacyRounding(saved[2]) || [saved[2], "关闭"];
             [roundingNormalize, roundingExclude] = pair;
         } else {
+            targetWeight = saved[1];
             roundingNormalize = "关闭";
             roundingExclude = "关闭";
         }
+        if (Number.isFinite(Number(saved[prefix - 1]))) count = Number(saved[prefix - 1]);
+        tail = saved.slice(prefix);
     }
     if (named && typeof named === "object") {
-        if (named.mode !== undefined && widget(node, "mode")) widget(node, "mode").value = named.mode;
-        if (named.target_weight !== undefined && widget(node, "target_weight")) widget(node, "target_weight").value = named.target_weight;
+        if (named.mode !== undefined) modeValue = named.mode;
+        if (named.min_strength_map !== undefined) minStrengthMap = named.min_strength_map;
+        if (named.target_weight !== undefined) targetWeight = named.target_weight;
         if (named.rounding_normalize !== undefined) roundingNormalize = named.rounding_normalize;
         if (named.rounding_exclude !== undefined) roundingExclude = named.rounding_exclude;
         if (named.rounding !== undefined &&
@@ -511,6 +540,11 @@ function restoreSavedRows(node) {
             [roundingNormalize, roundingExclude] = pair;
         }
         if (named.exclude_count !== undefined) count = Number(named.exclude_count);
+    }
+    if (modeValue !== undefined && widget(node, "mode")) widget(node, "mode").value = modeValue;
+    setMinStrengthMapWidget(node, minStrengthMap);
+    if (targetWeight !== undefined && widget(node, "target_weight")) {
+        widget(node, "target_weight").value = targetWeight;
     }
     setRoundingWidget(node, "rounding_normalize", roundingNormalize);
     setRoundingWidget(node, "rounding_exclude", roundingExclude);
