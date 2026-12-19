@@ -84,7 +84,7 @@
   | rgthree-comfy | https://github.com/rgthree/rgthree-comfy | `RGTHREE_CONTEXT` 套接字谱系及可选 context 工具的来源；这些演示中的 ED `Context Big 💬ED` 节点由本扩展包提供。 |
   | ComfyUI-Custom-Scripts | https://github.com/pythongosssss/ComfyUI-Custom-Scripts | 可选的 `ShowText`（`pysssss`）文本预览；演示改用核心 `PreviewAny` 显示 Normalizer 的 `INFO` 输出。 |
 
-  更多文档：[`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md)、[`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md)、[`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md)、[`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md)。
+  更多文档：[`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md)、[`LORA_RANDOM_SELECTOR_ED.md`](LORA_RANDOM_SELECTOR_ED.md)、[`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md)、[`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md)、[`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md)。
 
 
 
@@ -759,6 +759,15 @@
     - 参数：<code>mode</code>（<code>normalize</code> / <code>blend</code>）、<code>min_strength_map</code>（0 = 关闭；&gt;0 时将最小的纳入强度按比例映射为该值，且优先级高于 <code>target_weight</code>；参数栏变黄）、<code>target_weight</code>、<code>rounding_normalize</code> 与 <code>rounding_exclude</code>（关闭 / 1 位小数 / 2 位小数，相互独立），以及 <code>exclude_count</code> 与动态排除行（<code>exclude_lora_N</code> 开关栏 + <code>exclude_lora_N_strength</code> 倍率，默认 <code>1.00</code>）。<p></p>
     - 排除行不计入归一化求和，按 <code>Power Loader 强度 × 行倍率</code> 应用（例如 <code>0.80 × 0.50 = 0.40</code>）。在 XY Sweep/Plot 中，启用 <code>apply_normalizer</code> 开关后会对每个单元套用这些规则。<p></p>
     - 详见 <a href="LORA_WEIGHT_NORMALIZER_ED.md">LORA_WEIGHT_NORMALIZER_ED.md</a> 以及内置的 <a href="workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json">单 X 轴</a> / <a href="workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json">n×n 网格</a> 演示 JSON。<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>LoRA Random Selector 💬ED</b></summary>
+  <ul>
+    <p></p>
+    - 从 <code>Power Lora Loader ED.LORA_PIPE</code> 读取启用栈，可选择识别 <code>LoRA Weight Normalizer ED</code> 的排除行（只保留 Normalize 的 LoRA），随机抽取 <code>lora_count</code> 个不同 LoRA，并按各槽位 <code>Model{i}S~Model{i}E</code> 采样模型强度（整数 / 1 / 2 / 3 位小数点四舍五入）。<p></p>
+    - <code>random_seed=0</code> 每次运行重新随机并在 <code>INFO</code> 打印实际 seed；<code>random_seed&gt;0</code> 可复现。输出已应用的 <code>MODEL</code>、携带随机子栈的新 <code>LORA_PIPE</code> 与 <code>INFO</code>（不是 <code>SCRIPT</code>）。<p></p>
+    - 详见 <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a>。<p></p>
   </ul>
   </details>
   <details>

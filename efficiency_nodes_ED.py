@@ -76,6 +76,27 @@ try:
 except ImportError:
     from krea2_nag_ed import NODE_CLASS_MAPPINGS as KREA2_NAG_ED_MAPPINGS
 try:
+    from .ed_lora_randomizer import (
+        MAX_RANDOM_LORAS,
+        RANDOM_ROUNDING_OPTIONS as RANDOM_STRENGTH_ROUNDING_OPTIONS,
+        DEFAULT_RANDOM_ROUNDING,
+        DEFAULT_USE_NORMALIZER_EXCLUDES,
+        parse_range_rows as parse_random_range_rows,
+        build_random_selection_plan,
+        format_random_report,
+    )
+except ImportError:
+    from ed_lora_randomizer import (
+        MAX_RANDOM_LORAS,
+        RANDOM_ROUNDING_OPTIONS as RANDOM_STRENGTH_ROUNDING_OPTIONS,
+        DEFAULT_RANDOM_ROUNDING,
+        DEFAULT_USE_NORMALIZER_EXCLUDES,
+        parse_range_rows as parse_random_range_rows,
+        build_random_selection_plan,
+        format_random_report,
+    )
+
+try:
     from .ed_lora_normalizer import (
         MAX_EXCLUDE_LORAS as NORM_MAX_EXCLUDE_LORAS,
         ROUNDING_OPTIONS as NORM_ROUNDING_OPTIONS,
@@ -4118,6 +4139,177 @@ class LoRAWeightNormalizerED:
         return (model_out, report)
 
 
+# <N2> LoRA 随机选择：从 Power Lora Loader ED 的 LORA_PIPE 启用栈中读取候选，
+# 可识别 LoRA Weight Normalizer ED 的排除行只保留 Normalize 的 LoRA；随机抽取
+# lora_count 个不同 LoRA，并按各槽位 Model{i}S~Model{i}E 采样模型强度（整数/1/2/3位
+# 小数四舍五入）。输出已应用随机 LoRA 的 MODEL、携带随机子栈的新 LORA_PIPE 与 INFO。
+class LoRARandomSelectorED:
+    MAX_RANDOM_LORAS = MAX_RANDOM_LORAS
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "lora_pipe": ("ED_LORA_PIPE",),
+                "use_normalizer_excludes": ("BOOLEAN", {
+                    "default": DEFAULT_USE_NORMALIZER_EXCLUDES,
+                    "tooltip": "是否识别工作流中 LoRA Weight Normalizer ED 的启用排除行："
+                               "开启时仅从 Normalize 的 LoRA（Power Loader 启用行减去排除行）中随机；"
+                               "关闭时从 Power Loader 所有启用行中随机。",
+                }),
+                "lora_count": ("INT", {
+                    "default": 1, "min": 0, "max": cls.MAX_RANDOM_LORAS, "step": 1,
+                    "tooltip": "随机选择的 LoRA 数量（0–50）；候选不足时全部选中并给出 warning。"
+                               "每个槽位 i 使用 Model{i}S~Model{i}E 作为强度范围。",
+                }),
+                "rounding": (list(RANDOM_STRENGTH_ROUNDING_OPTIONS), {
+                    "default": DEFAULT_RANDOM_ROUNDING,
+                    "tooltip": "随机模型强度的小数位：整数 / 1位小数点 / 2位小数点 / 3位小数点"
+                               "（对均匀采样值四舍五入，半进位）。",
+                }),
+                "random_seed": ("INT", {
+                    "default": 0, "min": 0, "max": 2147483647, "step": 1,
+                    "tooltip": "0 = 每次运行重新随机（INFO 打印实际 seed 便于复现）；"
+                               ">0 = 固定种子，结果可复现。",
+                }),
+            },
+            # 动态范围行由前端按 lora_count 创建：model_1_s / model_1_e ...，
+            # 这里用通配 optional 接受这些动态输入。
+            "optional": _FlexibleLoraInputs({}),
+            "hidden": {
+                "prompt": "PROMPT",
+                "my_unique_id": "UNIQUE_ID",
+            },
+        }
+
+    RETURN_TYPES = ("MODEL", "ED_LORA_PIPE", "STRING")
+    RETURN_NAMES = ("MODEL", "LORA_PIPE", "INFO")
+    FUNCTION = "select_random"
+    CATEGORY = "Efficiency Nodes/Loaders"
+    DESCRIPTION = (
+        "从 Power Lora Loader ED 的 LORA_PIPE 启用栈中随机选择 lora_count 个 LoRA，"
+        "每个槽位在 Model{i}S~Model{i}E 间随机模型强度并按整数/1/2/3位小数四舍五入；"
+        "use_normalizer_excludes 开启时排除 LoRA Weight Normalizer ED 的排除行（只选 Normalize 的 LoRA）。"
+        "输出已应用随机 LoRA 的 MODEL、新 LORA_PIPE（可接 Normalizer/XY Sweep）和 INFO。"
+    )
+
+    @staticmethod
+    def _lora_path(name):
+        if os.path.isabs(str(name)):
+            return str(name)
+        return folder_paths.get_full_path_or_raise("loras", name)
+
+    def _load_lora_file(self, name):
+        return comfy.utils.load_torch_file(self._lora_path(name), safe_load=True)
+
+    def _apply_one(self, model, name, strength_model):
+        if os.path.isabs(str(name)):
+            lora = self._load_lora_file(name)
+            model_out, _ = comfy.sd.load_lora_for_models(model, None, lora, strength_model, 0.0)
+            return model_out
+        model_out, _ = nodes.LoraLoader().load_lora(model, None, name, strength_model, 0.0)
+        return model_out
+
+    def select_random(self, lora_pipe, use_normalizer_excludes=DEFAULT_USE_NORMALIZER_EXCLUDES,
+                      lora_count=1, rounding=DEFAULT_RANDOM_ROUNDING, random_seed=0,
+                      prompt=None, my_unique_id=None, **kwargs):
+        original_pipe = lora_pipe
+        pipe = _resolve_ed_lora_pipe(lora_pipe)
+        if not isinstance(pipe, EDLoraPipe):
+            raise ValueError(
+                "LoRA Random Selector ED 未收到有效的 ED_LORA_PIPE；"
+                "请连接 Power Lora Loader ED 或 Context Big ED 的 LORA_PIPE 输出，"
+                f"收到类型={type(original_pipe).__name__}。"
+            )
+        base_model = getattr(pipe, "base_model", None)
+        if base_model is None:
+            raise ValueError(
+                "LoRA Random Selector ED 的 lora_pipe.base_model 为空；"
+                "请确认 Power Lora Loader ED 的 MODEL 输入已连接。"
+            )
+
+        count, rows = parse_random_range_rows(
+            lora_count, kwargs, max_rows=self.MAX_RANDOM_LORAS
+        )
+        excluded_keys = []
+        normalizer_excluded_names = []
+        unknown_excludes = []
+        normalizer_source = None
+        if use_normalizer_excludes:
+            cfg = extract_normalizer_config(prompt)
+            if cfg is None:
+                print(
+                    "[ED-CORE] LoRA Random Selector use_normalizer_excludes=True but no "
+                    "LoRA Weight Normalizer 💬ED node in prompt; using all Power Loader enabled LoRAs"
+                )
+            else:
+                bound = bind_normalizer_config(
+                    cfg,
+                    stack=pipe.stack,
+                    available_loras=getattr(pipe, "available_loras", []),
+                )
+                excluded_keys = list(bound.get("excluded_keys") or [])
+                normalizer_excluded_names = list(bound.get("excluded_names") or [])
+                unknown_excludes = list(bound.get("unknown_exclude_rows") or [])
+                normalizer_source = bound.get("source_node")
+                print(
+                    f"[ED-CORE] LoRA Random Selector normalizer_excludes=True "
+                    f"source=#{normalizer_source} excluded={normalizer_excluded_names}"
+                )
+                if unknown_excludes:
+                    print(
+                        "[ED-CORE] LoRA Random Selector unknown normalizer exclude rows ignored: "
+                        f"{unknown_excludes}"
+                    )
+
+        plan = build_random_selection_plan(
+            pipe.stack, count, rows,
+            excluded_keys=excluded_keys,
+            rounding=rounding,
+            seed=random_seed,
+            max_rows=self.MAX_RANDOM_LORAS,
+        )
+        plan["normalizer_excludes_enabled"] = bool(use_normalizer_excludes)
+        plan["normalizer_source"] = normalizer_source
+        plan["normalizer_excluded_names"] = normalizer_excluded_names
+        plan["normalizer_unknown_excludes"] = unknown_excludes
+
+        print(
+            f"[ED-CORE] LoRA Random Selector seed={plan['seed']} requested={count} "
+            f"candidates={plan['candidate_count']} "
+            f"filtered_by_normalizer={len(plan['filtered_excluded_names'])} "
+            f"normalizer_excludes={bool(use_normalizer_excludes)} "
+            f"rounding={plan['rounding']} pipe={pipe.fingerprint}"
+        )
+        report = format_random_report(plan)
+        print(report)
+
+        model_out = base_model
+        for item in plan["selected"]:
+            strength = float(item["strength"])
+            if strength == 0.0:
+                print(f"  [ED-RAND] skip zero-strength row: {item['name']}")
+                continue
+            model_out = self._apply_one(model_out, item["name"], strength)
+
+        # 新管道只携带本次随机选中的 LoRA 与其随机模型强度；CLIP 未改动故 clip=0。
+        new_stack = [
+            (item["name"], float(item["strength"]), 0.0)
+            for item in plan["selected"]
+        ]
+        new_pipe = EDLoraPipe(
+            pipe.base_model, pipe.base_clip, model_out, pipe.base_clip, new_stack,
+            available_loras=getattr(pipe, "available_loras", []),
+        )
+        print(
+            f"[ED-CORE] LoRA Random Selector applied "
+            f"selected={[item['name'] for item in plan['selected']]} "
+            f"strengths={[item['strength'] for item in plan['selected']]} "
+            f"pipe_fingerprint={new_pipe.fingerprint}"
+        )
+        return (model_out, new_pipe, report)
+
+
 NODE_CLASS_MAPPINGS = {
     #ED
     "Context Big 💬ED": ContextBig_ED,
@@ -4148,6 +4340,8 @@ NODE_CLASS_MAPPINGS = {
     "XY Input: LoRA Sweep 💬ED": EDLoraSweep,
     # ED 原生 LoRA 权重归一化：自动读取 Power Loader 的 LORA_PIPE 堆栈。
     "LoRA Weight Normalizer 💬ED": LoRAWeightNormalizerED,
+    # ED 原生 LoRA 随机选择：读取 Power Loader 的 LORA_PIPE 启用栈并随机 LoRA/强度。
+    "LoRA Random Selector 💬ED": LoRARandomSelectorED,
     
     "FaceDetailer 💬ED": FaceDetailer_ED,
     "MaskDetailer 💬ED": MaskDetailer_ED,

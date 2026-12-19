@@ -84,7 +84,7 @@
   | rgthree-comfy | https://github.com/rgthree/rgthree-comfy | Source of the `RGTHREE_CONTEXT` socket lineage and optional context utilities; the ED `Context Big 💬ED` node in these demos is provided by this pack. |
   | ComfyUI-Custom-Scripts | https://github.com/pythongosssss/ComfyUI-Custom-Scripts | Optional `ShowText` (`pysssss`) text preview; the demos use core `PreviewAny` for the Normalizer `INFO` output instead. |
 
-  Further documentation: [`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md), [`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md), [`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md), [`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md).
+  Further documentation: [`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md), [`LORA_RANDOM_SELECTOR_ED.md`](LORA_RANDOM_SELECTOR_ED.md), [`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md), [`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md), [`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md).
 
 
 
@@ -757,6 +757,15 @@
     - Parameters: <code>mode</code> (<code>normalize</code> / <code>blend</code>), <code>min_strength_map</code> (0 = off; &gt;0 maps the smallest included strength to that value proportionally and takes priority over <code>target_weight</code>; yellow bar), <code>target_weight</code>, <code>rounding_normalize</code> and <code>rounding_exclude</code> (off / 1 decimal / 2 decimals, independent), and <code>exclude_count</code> with dynamic exclude rows (<code>exclude_lora_N</code> toggle bar + <code>exclude_lora_N_strength</code> multiplier, default <code>1.00</code>).<p></p>
     - Excluded rows stay outside the normalization sum and are applied at <code>Power Loader strength × row multiplier</code> (e.g. <code>0.80 × 0.50 = 0.40</code>). In XY Sweep/Plot, the <code>apply_normalizer</code> switch applies these rules to every cell when enabled.<p></p>
     - See <a href="LORA_WEIGHT_NORMALIZER_ED.md">LORA_WEIGHT_NORMALIZER_ED.md</a> and the bundled <a href="workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json">single-X</a> / <a href="workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json">n×n grid</a> demo JSONs.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>LoRA Random Selector 💬ED</b></summary>
+  <ul>
+    <p></p>
+    - Reads the enabled stack from <code>Power Lora Loader ED.LORA_PIPE</code>, optionally removes rows excluded by <code>LoRA Weight Normalizer ED</code> (so only Normalize LoRAs remain), randomly selects <code>lora_count</code> distinct LoRAs, and assigns each slot a model strength sampled inside <code>Model{i}S~Model{i}E</code>, rounded to integer / 1 / 2 / 3 decimals.<p></p>
+    - <code>random_seed=0</code> re-rolls each run and prints the effective seed in <code>INFO</code>; <code>random_seed&gt;0</code> reproduces the same selection. Outputs <code>MODEL</code>, a new <code>LORA_PIPE</code> carrying the randomly selected subset, and <code>INFO</code>; not a <code>SCRIPT</code>.<p></p>
+    - See <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a>.<p></p>
   </ul>
   </details>
   <details>

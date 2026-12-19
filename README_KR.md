@@ -77,7 +77,7 @@
   | rgthree-comfy | https://github.com/rgthree/rgthree-comfy | `RGTHREE_CONTEXT` 소켓 계통 및 선택적 context 유틸리티의 출처; 이 데모의 ED `Context Big 💬ED` 노드는 이 팩에서 제공합니다. |
   | ComfyUI-Custom-Scripts | https://github.com/pythongosssss/ComfyUI-Custom-Scripts | 선택적 `ShowText`(`pysssss`) 텍스트 미리보기; 데모에서는 대신 코어 `PreviewAny`로 Normalizer `INFO` 출력을 표시합니다. |
 
-  추가 문서: [`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md), [`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md), [`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md), [`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md).
+  추가 문서: [`LORA_WEIGHT_NORMALIZER_ED.md`](LORA_WEIGHT_NORMALIZER_ED.md), [`LORA_RANDOM_SELECTOR_ED.md`](LORA_RANDOM_SELECTOR_ED.md), [`XY_LORA_SWEEP_ED.md`](XY_LORA_SWEEP_ED.md), [`XY_LORA_PLOT_ED.md`](XY_LORA_PLOT_ED.md), [`POWER_LORA_LOADER_ED.md`](POWER_LORA_LOADER_ED.md).
 
 
 
@@ -787,6 +787,15 @@
     - 파라미터: <code>mode</code> (<code>normalize</code> / <code>blend</code>), <code>min_strength_map</code> (0 = 꺼짐; &gt;0이면 포함된 최소 강도를 비례하여 그 값으로 매핑하며 <code>target_weight</code>보다 우선; 바 노란색 강조), <code>target_weight</code>, <code>rounding_normalize</code>와 <code>rounding_exclude</code> (꺼짐 / 소수 1자리 / 소수 2자리, 독립 설정), 그리고 <code>exclude_count</code>와 동적 제외 행(<code>exclude_lora_N</code> 토글 바 + <code>exclude_lora_N_strength</code> 배율, 기본 <code>1.00</code>).<p></p>
     - 제외 행은 정규화 합계에서 빠지며 <code>Power Loader 강도 × 행 배율</code>로 적용됩니다(예: <code>0.80 × 0.50 = 0.40</code>). XY Sweep/Plot에서는 <code>apply_normalizer</code> 스위치를 켜면 모든 셀에 이 규칙이 적용됩니다.<p></p>
     - <a href="LORA_WEIGHT_NORMALIZER_ED.md">LORA_WEIGHT_NORMALIZER_ED.md</a>와 번들된 <a href="workflows/ED_LoRA_Normalizer_XY_Sweep_SingleX_Demo.json">단일 X축</a> / <a href="workflows/ED_LoRA_Normalizer_XY_Grid_nXn_Demo.json">n×n 그리드</a> 데모 JSON 참고.<p></p>
+  </ul>
+  </details>
+  <details>
+    <summary><b>LoRA Random Selector 💬ED</b></summary>
+  <ul>
+    <p></p>
+    - <code>Power Lora Loader ED.LORA_PIPE</code>에서 활성 스택을 읽고, <code>LoRA Weight Normalizer ED</code>의 제외 행을 인식(옵션)해 Normalize LoRA만 남긴 뒤 <code>lora_count</code>개의 서로 다른 LoRA를 무작위로 선택하며, 각 슬롯에 <code>Model{i}S~Model{i}E</code> 범위의 모델 강도를 샘플링해 정수 / 소수 1 / 2 / 3자리로 반올림합니다.<p></p>
+    - <code>random_seed=0</code>은 실행마다 새로 무작위(실제 seed를 <code>INFO</code>에 출력), <code>random_seed&gt;0</code>은 재현 가능합니다. <code>MODEL</code>, 무작위 하위 스택을 담은 새 <code>LORA_PIPE</code>, <code>INFO</code>를 출력합니다(<code>SCRIPT</code> 아님).<p></p>
+    - <a href="LORA_RANDOM_SELECTOR_ED.md">LORA_RANDOM_SELECTOR_ED.md</a> 참고.<p></p>
   </ul>
   </details>
   <details>
