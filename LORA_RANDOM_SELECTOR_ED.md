@@ -120,6 +120,7 @@ Power Loader 原始强度。
   - 输出 `MODEL` / `LORA_PIPE` 为该计划的结果，`LORA_PIPE.ed_locks` 记录新的排除锁定；`SELECTED` 显示最终应用强度；INFO 末尾追加 `--- apply_normalizer=True (LoRA Weight Normalizer mapping) ---` 与完整 Normalizer 报告。
 - **线性 Normalizer 上游**（`Normalizer → Selector`，输入管道带 `ed_locks`）：随机覆盖后再次按 Normalizer 配置映射——用 `ed_locks.source_strengths`（归一化前原强度）重建随机后的栈：未抽中行=原强度、抽中行=随机强度、被锁定的排除行=管道中已应用的锁定强度（**不再乘倍率**），再按 `min_strength_map`（优先）/ `target_weight` / `rounding_normalize` 映射一次。例：40 行源强度 0.2~1.0、`min_strength_map=0.05`（上游 factor 0.25 → 管道 0.05~0.25），随机抽中两行 1.0 / 0.6 → 输出映射为 **0.25 / 0.15**，其余行 0.05/0.10/0.15/0.20，排除行保持 1.0；不会因为管道最小强度已等于 0.05 而出现 factor=1.0、随机值原样落下。`blend` 模式同样按排除行 + 合并体的规则处理（参与行合并为一个 LoRA 以 `applied_target_weight` 应用，`LORA_PIPE` 仅保留固定排除行）。
   > 旧版 Normalizer 输出的管道若没有 `source_strengths`（升级前保存的图/管道对象），回退为按管道现有强度映射并打印 `source lock metadata unavailable` 提示。
+  > `target_weight` 同样映射：当 `min_strength_map = 0`（关闭）时，按 `factor = target_weight / 重建栈的 included 总强度` 缩放（排除行仍按锁定强度不参与）；当 `min_strength_map > 0` 时它优先于 `target_weight`，`target_weight` 按设计被忽略。
 - `use_normalizer_excludes` 与 `apply_normalizer` 相互独立：前者控制随机候选池是否排除 Normalizer 排除行，后者控制随机后是否套用 Normalizer 映射。
 - 未找到 Normalizer 配置（prompt 中没有 `LoRA Weight Normalizer 💬ED`）：警告 `apply_normalizer=True but no LoRA Weight Normalizer ED node found in prompt; falling back to random-only behavior`，行为等同 `false`。
 

@@ -288,10 +288,14 @@ function restoreSavedRows(node) {
 }
 
 // Conditionally highlight the apply_normalizer toggle bar (yellow when true),
-// matching XY Input: LoRA Sweep / LoRA Plot.
+// matching XY Input: LoRA Sweep / LoRA Plot.  Geometry mirrors the frontend's
+// native BooleanWidget (BaseWidget.margin = 15, pill width - 30, toggle circle
+// at width - 30, value right-aligned at width - 40, label at margin * 2) so the
+// bar lines up with every other parameter bar on the node.
 const APPLY_NORMALIZER_ACTIVE_BG = "#F2C94C";
 const APPLY_NORMALIZER_ACTIVE_BORDER = "#FFE79A";
 const APPLY_NORMALIZER_ACTIVE_TEXT = "#1F1F1F";
+const WIDGET_MARGIN = 15;
 
 function fitText(ctx, text, maxWidth) {
     const value = String(text ?? "");
@@ -306,20 +310,23 @@ function fitText(ctx, text, maxWidth) {
 
 function drawApplyNormalizerToggle(ctx, node, width, y, height, item, active) {
     const h = height || LiteGraph.NODE_WIDGET_HEIGHT;
-    const margin = 10;
+    const margin = WIDGET_MARGIN;
     const frameWidth = Number(width) || Number(node?.size?.[0]) || 280;
     const boxWidth = Math.max(40, frameWidth - margin * 2);
+    const baseline = y + h * 0.7;
+    const circleX = frameWidth - margin * 2;
     const cy = y + h * 0.5;
     ctx.save();
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(margin, y, boxWidth, h, [h * 0.5]);
     ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_BG : LiteGraph.WIDGET_BGCOLOR;
     ctx.fill();
     ctx.strokeStyle = active ? APPLY_NORMALIZER_ACTIVE_BORDER : LiteGraph.WIDGET_OUTLINE_COLOR;
     ctx.stroke();
-    ctx.font = `${Math.max(10, Math.round(h * 0.55))}px sans-serif`;
-    ctx.textBaseline = "middle";
-    const circleX = margin + boxWidth - h * 0.45;
+    // Keep the renderer's native widget font (inner_text_font) instead of
+    // overriding it, so the label/value match the other parameter bars.
+    ctx.textBaseline = "alphabetic";
     ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_TEXT : "#333333";
     ctx.beginPath();
     ctx.arc(circleX, cy, h * 0.36, 0, Math.PI * 2);
@@ -331,18 +338,17 @@ function drawApplyNormalizerToggle(ctx, node, width, y, height, item, active) {
     }
     const label = String(item.label || item.name || "apply_normalizer");
     const valueText = item.value ? "true" : "false";
-    const valueWidth = ctx.measureText(valueText).width;
-    const left = margin + 12;
-    const right = circleX - h * 0.36 - 10;
-    const labelWidth = Math.max(0, right - left - valueWidth - 8);
+    const left = margin * 2;
+    const valueRight = frameWidth - 40;
+    const labelWidth = Math.max(0, valueRight - left - ctx.measureText(valueText).width - 8);
     if (labelWidth > 4) {
         ctx.textAlign = "left";
         ctx.fillStyle = active ? "rgba(31, 31, 31, 0.78)" : LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
-        ctx.fillText(fitText(ctx, label, labelWidth), left, cy);
+        ctx.fillText(fitText(ctx, label, labelWidth), left, baseline);
     }
     ctx.textAlign = "right";
     ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_TEXT : LiteGraph.WIDGET_TEXT_COLOR;
-    ctx.fillText(valueText, right, cy);
+    ctx.fillText(valueText, valueRight, baseline);
     ctx.restore();
 }
 
