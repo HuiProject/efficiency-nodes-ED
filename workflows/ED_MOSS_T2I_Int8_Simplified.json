@@ -1,0 +1,2335 @@
+{
+  "last_node_id": 18,
+  "last_link_id": 28,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        40.0,
+        115.0
+      ],
+      "size": [
+        360.0,
+        84.0
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.42.5",
+        "Node name for S&R": "UNETLoader"
+      },
+      "inputs": [
+        {
+          "label": "unet_name",
+          "localized_name": "UNet名称",
+          "name": "unet_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "unet_name"
+          },
+          "link": null
+        },
+        {
+          "label": "weight_dtype",
+          "localized_name": "数据类型",
+          "name": "weight_dtype",
+          "type": "COMBO",
+          "widget": {
+            "name": "weight_dtype"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "MODEL",
+          "localized_name": "模型",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "moss_base_turbo_v1.1_int8_convrot.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "moss_base_turbo_v1.1_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    {
+      "id": 2,
+      "type": "CLIPLoader",
+      "pos": [
+        40.0,
+        235.0
+      ],
+      "size": [
+        360.0,
+        108.0
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.18.1",
+        "Node name for S&R": "CLIPLoader"
+      },
+      "inputs": [
+        {
+          "label": "clip_name",
+          "localized_name": "CLIP名称",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "label": "type",
+          "localized_name": "类型",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "label": "device",
+          "localized_name": "设备",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CLIP",
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            8,
+            26
+          ]
+        }
+      ],
+      "widgets_values": [
+        "moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors",
+        "moss_image",
+        "cpu"
+      ],
+      "widgets_values_named": {
+        "clip_name": "moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors",
+        "type": "moss_image",
+        "device": "cpu"
+      }
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        40.0,
+        385.0
+      ],
+      "size": [
+        300.0,
+        84.0
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.25.0",
+        "Node name for S&R": "VAELoader",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        },
+        "models": [
+          {
+            "name": "qwen_image_vae.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "label": "vae_name",
+          "localized_name": "vae名称",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "VAE",
+          "localized_name": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        "flux2-vae.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "flux2-vae.safetensors"
+      }
+    },
+    {
+      "id": 4,
+      "type": "PrimitiveInt",
+      "pos": [
+        2120.0,
+        115.0
+      ],
+      "size": [
+        300.0,
+        82.0
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "value",
+          "localized_name": "value",
+          "name": "value",
+          "type": "INT",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "INT",
+          "localized_name": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            14,
+            24
+          ]
+        }
+      ],
+      "title": "Seed · 主采样种子",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.49.0",
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "widgets_values": [
+        976642874912880,
+        "fixed"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "PrimitiveInt",
+      "pos": [
+        2120.0,
+        225.0
+      ],
+      "size": [
+        300.0,
+        82.0
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "value",
+          "localized_name": "value",
+          "name": "value",
+          "type": "INT",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "INT",
+          "localized_name": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            15,
+            25
+          ]
+        }
+      ],
+      "title": "Steps · 步数",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.49.0",
+        "Node name for S&R": "PrimitiveInt"
+      },
+      "widgets_values": [
+        4,
+        "fixed"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "CLIPTextEncode",
+      "pos": [
+        2120.0,
+        480.0
+      ],
+      "size": [
+        380.0,
+        320.0
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.25.0",
+        "Node name for S&R": "CLIPTextEncode",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "label": "text",
+          "localized_name": "文本",
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": null
+        },
+        {
+          "label": "clip",
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 26
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CONDITIONING",
+          "localized_name": "条件",
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "slot_index": 0,
+          "links": [
+            10,
+            27
+          ]
+        }
+      ],
+      "widgets_values": [
+        "masterpiece, best quality, amazing quality, very aesthetic, absurdres, highres, extremely detailed, intricate details, year 2025, newest, safe, 1girl, solo, @sw33t,\nupper body, dynamic pose, reaching hand toward viewer, hand close to camera, foreshortening, playful smile, looking at viewer,\n(black hair:1.2), curly updo hair, short curls, brown eyes, pale skin, red nail polish,\ndangling earring,\n(red lace dress:1.3), ruffled lace sleeves, black and red patterned fabric, flamenco style dress,\nornate lace pattern background, cream and navy damask pattern, soft studio lighting, high contrast red and black palette, dramatic dance atmosphere, detailed background, detailed five fingers"
+      ],
+      "widgets_values_named": {
+        "text": "A cinematic portrait of a young woman in a tailored black coat standing on a rainy neon-lit city street at night, soft rim light, reflections on wet pavement, shallow depth of field, realistic skin texture, 85mm lens, photographic, high detail."
+      },
+      "color": "#232",
+      "bgcolor": "#353",
+      "title": "Positive Prompt"
+    },
+    {
+      "id": 7,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        2120.0,
+        830.0
+      ],
+      "size": [
+        260.0,
+        70.0
+      ],
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.25.0",
+        "Node name for S&R": "ConditioningZeroOut",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "label": "conditioning",
+          "localized_name": "条件",
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 27
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CONDITIONING",
+          "localized_name": "条件",
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "flags": {},
+      "title": "Negative (ZeroOut)"
+    },
+    {
+      "id": 8,
+      "type": "EmptyFlux2LatentImage",
+      "pos": [
+        2120.0,
+        940.0
+      ],
+      "size": [
+        300.0,
+        110.0
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.39.2",
+        "Node name for S&R": "EmptyFlux2LatentImage"
+      },
+      "inputs": [
+        {
+          "label": "width",
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "label": "height",
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "label": "batch_size",
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "LATENT",
+          "localized_name": "Latent",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "widgets_values": [
+        880,
+        1184,
+        1
+      ],
+      "widgets_values_named": {
+        "width": 512,
+        "height": 768,
+        "batch_size": 1
+      },
+      "title": "Latent 880×1184 (3:4 · 8A)"
+    },
+    {
+      "id": 9,
+      "type": "Power Lora Loader 💬ED (LORA_STACK)",
+      "pos": [
+        550.0,
+        115.0
+      ],
+      "size": [
+        450.0,
+        620.0
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Show Strengths": "Separate Model & Clip",
+        "cnr_id": "efficiency-nodes-ED",
+        "ver": "4f917e4276cb3a624542f5ca252159778a0552f7",
+        "Match": ""
+      },
+      "inputs": [
+        {
+          "dir": 3,
+          "label": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "dir": 3,
+          "label": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "dir": 4,
+          "label": "CONTEXT",
+          "name": "CONTEXT",
+          "shape": 3,
+          "type": "RGTHREE_CONTEXT",
+          "links": [
+            7
+          ]
+        },
+        {
+          "dir": 4,
+          "label": "LORA_PIPE",
+          "name": "LORA_PIPE",
+          "shape": 3,
+          "type": "ED_LORA_PIPE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "dir": 4,
+          "label": "MODEL",
+          "name": "MODEL",
+          "shape": 3,
+          "type": "MODEL",
+          "links": []
+        },
+        {
+          "dir": 4,
+          "label": "CLIP",
+          "name": "CLIP",
+          "shape": 3,
+          "type": "CLIP",
+          "links": []
+        },
+        {
+          "dir": 4,
+          "label": "LORA_STACK",
+          "name": "LORA_STACK",
+          "shape": 3,
+          "type": "LORA_STACK",
+          "links": []
+        }
+      ],
+      "title": "Power Lora Loader ED · 9-row MOSS stack",
+      "widgets_values": [
+        {},
+        {
+          "type": "PowerLoraLoaderHeaderWidget"
+        },
+        {
+          "on": true,
+          "lora": "Moss\\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors",
+          "strength": 1.0,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\moss-masterpieces-moss-timestep.safetensors",
+          "strength": 0.8,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\moss_photo_background_v5.safetensors",
+          "strength": 0.6,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\moss_image_lora-000020.safetensors",
+          "strength": 0.6,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\nai5_2750steps.safetensors",
+          "strength": 0.6,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\nai5v2.safetensors",
+          "strength": 0.4,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\mossStyleNai5_v1.safetensors",
+          "strength": 0.4,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\anima-mig-doc-v2-comfy.safetensors",
+          "strength": 0.6,
+          "strengthTwo": 1.0
+        },
+        {
+          "on": true,
+          "lora": "Moss\\Sonsp_Moss_Style_v3_10000.safetensors",
+          "strength": 0.6,
+          "strengthTwo": 1.0
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "LoRA Weight Normalizer 💬ED",
+      "pos": [
+        1080.0,
+        115.0
+      ],
+      "size": [
+        430.0,
+        400.0
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "efficiency-nodes-ED",
+        "ver": "e5b5ded",
+        "Node name for S&R": "LoRA Weight Normalizer 💬ED"
+      },
+      "inputs": [
+        {
+          "label": "lora_pipe",
+          "localized_name": "lora_pipe",
+          "name": "lora_pipe",
+          "type": "ED_LORA_PIPE",
+          "link": 2
+        },
+        {
+          "label": "mode",
+          "localized_name": "mode",
+          "name": "mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "mode"
+          },
+          "link": null
+        },
+        {
+          "label": "min_strength_map",
+          "localized_name": "min_strength_map",
+          "name": "min_strength_map",
+          "type": "FLOAT",
+          "widget": {
+            "name": "min_strength_map"
+          },
+          "link": null
+        },
+        {
+          "label": "target_weight",
+          "localized_name": "target_weight",
+          "name": "target_weight",
+          "type": "FLOAT",
+          "widget": {
+            "name": "target_weight"
+          },
+          "link": null
+        },
+        {
+          "label": "rounding_normalize",
+          "localized_name": "rounding_normalize",
+          "name": "rounding_normalize",
+          "type": "COMBO",
+          "widget": {
+            "name": "rounding_normalize"
+          },
+          "link": null
+        },
+        {
+          "label": "rounding_exclude",
+          "localized_name": "rounding_exclude",
+          "name": "rounding_exclude",
+          "type": "COMBO",
+          "widget": {
+            "name": "rounding_exclude"
+          },
+          "link": null
+        },
+        {
+          "label": "exclude_count",
+          "localized_name": "exclude_count",
+          "name": "exclude_count",
+          "type": "INT",
+          "widget": {
+            "name": "exclude_count"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "MODEL",
+          "localized_name": "模型",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": []
+        },
+        {
+          "label": "INFO",
+          "localized_name": "INFO",
+          "name": "INFO",
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        },
+        {
+          "label": "LORA_PIPE",
+          "localized_name": "LORA_PIPE",
+          "name": "LORA_PIPE",
+          "type": "ED_LORA_PIPE",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "title": "LoRA Weight Normalizer ED · normalize + exclude 4step",
+      "widgets_values": [
+        "normalize",
+        0.05,
+        5.0,
+        "关闭",
+        "保留1位小数点",
+        1,
+        "Moss\\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors",
+        true,
+        1.0
+      ],
+      "widgets_values_named": {
+        "mode": "normalize",
+        "min_strength_map": 0.05,
+        "target_weight": 5.0,
+        "rounding_normalize": "关闭",
+        "rounding_exclude": "保留1位小数点",
+        "exclude_count": 1,
+        "exclude_lora_1": "Moss\\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors",
+        "exclude_lora_1_toggle": true,
+        "exclude_lora_1_strength": 1.0
+      }
+    },
+    {
+      "id": 11,
+      "type": "LoRA Random Selector 💬ED",
+      "pos": [
+        1590.0,
+        115.0
+      ],
+      "size": [
+        440.0,
+        350.0
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "efficiency-nodes-ED",
+        "ver": "e5b5ded",
+        "Node name for S&R": "LoRA Random Selector 💬ED"
+      },
+      "inputs": [
+        {
+          "label": "lora_pipe",
+          "localized_name": "lora_pipe",
+          "name": "lora_pipe",
+          "type": "ED_LORA_PIPE",
+          "link": 4
+        },
+        {
+          "label": "apply_normalizer",
+          "localized_name": "apply_normalizer",
+          "name": "apply_normalizer",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "apply_normalizer"
+          },
+          "link": null
+        },
+        {
+          "label": "use_normalizer_excludes",
+          "localized_name": "use_normalizer_excludes",
+          "name": "use_normalizer_excludes",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "use_normalizer_excludes"
+          },
+          "link": null
+        },
+        {
+          "label": "remove_unselected_loras",
+          "localized_name": "remove_unselected_loras",
+          "name": "remove_unselected_loras",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "remove_unselected_loras"
+          },
+          "link": null
+        },
+        {
+          "label": "lora_count",
+          "localized_name": "lora_count",
+          "name": "lora_count",
+          "type": "INT",
+          "widget": {
+            "name": "lora_count"
+          },
+          "link": null
+        },
+        {
+          "label": "rounding",
+          "localized_name": "rounding",
+          "name": "rounding",
+          "type": "COMBO",
+          "widget": {
+            "name": "rounding"
+          },
+          "link": null
+        },
+        {
+          "label": "random_seed",
+          "localized_name": "random_seed",
+          "name": "random_seed",
+          "type": "INT",
+          "widget": {
+            "name": "random_seed"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "MODEL",
+          "localized_name": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            5
+          ]
+        },
+        {
+          "label": "LORA_PIPE",
+          "localized_name": "LORA_PIPE",
+          "name": "LORA_PIPE",
+          "type": "ED_LORA_PIPE",
+          "links": [
+            6,
+            19
+          ]
+        },
+        {
+          "label": "INFO",
+          "localized_name": "INFO",
+          "name": "INFO",
+          "type": "STRING",
+          "links": [
+            18,
+            28
+          ]
+        },
+        {
+          "label": "SEED",
+          "localized_name": "SEED",
+          "name": "SEED",
+          "type": "INT",
+          "links": [
+            16,
+            23
+          ]
+        },
+        {
+          "label": "SELECTED",
+          "localized_name": "SELECTED",
+          "name": "SELECTED",
+          "type": "STRING",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "title": "LoRA Random Selector ED · randomize 2 of 8",
+      "widgets_values": [
+        true,
+        true,
+        false,
+        2,
+        "1位小数点",
+        0,
+        0.2,
+        1.0,
+        0.2,
+        1.0
+      ],
+      "widgets_values_named": {
+        "apply_normalizer": true,
+        "use_normalizer_excludes": true,
+        "remove_unselected_loras": false,
+        "lora_count": 2,
+        "rounding": "1位小数点",
+        "random_seed": 0,
+        "model_1_s": 0.2,
+        "model_1_e": 1.0,
+        "model_2_s": 0.2,
+        "model_2_e": 1.0
+      }
+    },
+    {
+      "id": 12,
+      "type": "Context Big 💬ED",
+      "pos": [
+        2540.0,
+        115.0
+      ],
+      "size": [
+        420.0,
+        800.0
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "efficiency-nodes-ED",
+        "ver": "e5b5ded",
+        "Node name for S&R": "Context Big 💬ED"
+      },
+      "inputs": [
+        {
+          "label": "base_ctx",
+          "localized_name": "base_ctx",
+          "name": "base_ctx",
+          "shape": 7,
+          "type": "RGTHREE_CONTEXT",
+          "link": 7
+        },
+        {
+          "label": "model",
+          "localized_name": "model",
+          "name": "model",
+          "shape": 7,
+          "type": "MODEL",
+          "link": 5
+        },
+        {
+          "label": "clip",
+          "localized_name": "clip",
+          "name": "clip",
+          "shape": 7,
+          "type": "CLIP",
+          "link": 8
+        },
+        {
+          "label": "vae",
+          "localized_name": "vae",
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": 9
+        },
+        {
+          "label": "positive",
+          "localized_name": "positive",
+          "name": "positive",
+          "shape": 7,
+          "type": "CONDITIONING",
+          "link": 10
+        },
+        {
+          "label": "negative",
+          "localized_name": "negative",
+          "name": "negative",
+          "shape": 7,
+          "type": "CONDITIONING",
+          "link": 11
+        },
+        {
+          "label": "latent",
+          "localized_name": "latent",
+          "name": "latent",
+          "shape": 7,
+          "type": "LATENT",
+          "link": 12
+        },
+        {
+          "label": "images",
+          "localized_name": "images",
+          "name": "images",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "seed",
+          "localized_name": "seed",
+          "name": "seed",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "label": "steps",
+          "localized_name": "steps",
+          "name": "steps",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "label": "step_refiner",
+          "localized_name": "step_refiner",
+          "name": "step_refiner",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "label": "cfg",
+          "localized_name": "cfg",
+          "name": "cfg",
+          "shape": 7,
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "label": "ckpt_name",
+          "localized_name": "ckpt_name",
+          "name": "ckpt_name",
+          "shape": 7,
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "label": "sampler",
+          "localized_name": "sampler",
+          "name": "sampler",
+          "shape": 7,
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "label": "scheduler",
+          "localized_name": "scheduler",
+          "name": "scheduler",
+          "shape": 7,
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "label": "clip_width",
+          "localized_name": "clip_width",
+          "name": "clip_width",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "label": "clip_height",
+          "localized_name": "clip_height",
+          "name": "clip_height",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "label": "text_pos_g",
+          "localized_name": "text_pos_g",
+          "name": "text_pos_g",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "text_pos_l",
+          "localized_name": "text_pos_l",
+          "name": "text_pos_l",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "text_neg_g",
+          "localized_name": "text_neg_g",
+          "name": "text_neg_g",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "text_neg_l",
+          "localized_name": "text_neg_l",
+          "name": "text_neg_l",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "mask",
+          "localized_name": "mask",
+          "name": "mask",
+          "shape": 7,
+          "type": "MASK",
+          "link": null
+        },
+        {
+          "label": "control_net",
+          "localized_name": "control_net",
+          "name": "control_net",
+          "shape": 7,
+          "type": "CONTROL_NET",
+          "link": null
+        },
+        {
+          "label": "lora_stack",
+          "localized_name": "lora_stack",
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "LORA_STACK",
+          "link": null
+        },
+        {
+          "label": "clip_encoder",
+          "localized_name": "clip_encoder",
+          "name": "clip_encoder",
+          "shape": 7,
+          "type": "CLIP_ENCODER",
+          "link": null
+        },
+        {
+          "label": "lora_pipe",
+          "localized_name": "lora_pipe",
+          "name": "lora_pipe",
+          "shape": 7,
+          "type": "ED_LORA_PIPE",
+          "link": 6
+        },
+        {
+          "label": "xy_raw_positive",
+          "localized_name": "xy_raw_positive",
+          "name": "xy_raw_positive",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "xy_raw_negative",
+          "localized_name": "xy_raw_negative",
+          "name": "xy_raw_negative",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "cnet_stack",
+          "localized_name": "cnet_stack",
+          "name": "cnet_stack",
+          "shape": 7,
+          "type": "CONTROL_NET_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CONTEXT",
+          "localized_name": "CONTEXT",
+          "name": "CONTEXT",
+          "type": "RGTHREE_CONTEXT",
+          "links": [
+            13
+          ]
+        },
+        {
+          "label": "MODEL",
+          "localized_name": "模型",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": []
+        },
+        {
+          "label": "CLIP",
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": []
+        },
+        {
+          "label": "VAE",
+          "localized_name": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": []
+        },
+        {
+          "label": "POSITIVE",
+          "localized_name": "POSITIVE",
+          "name": "POSITIVE",
+          "type": "CONDITIONING",
+          "links": []
+        },
+        {
+          "label": "NEGATIVE",
+          "localized_name": "NEGATIVE",
+          "name": "NEGATIVE",
+          "type": "CONDITIONING",
+          "links": []
+        },
+        {
+          "label": "LATENT",
+          "localized_name": "Latent",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": []
+        },
+        {
+          "label": "IMAGE",
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "label": "SEED",
+          "localized_name": "SEED",
+          "name": "SEED",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "label": "STEPS",
+          "localized_name": "STEPS",
+          "name": "STEPS",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "label": "STEP_REFINER",
+          "localized_name": "STEP_REFINER",
+          "name": "STEP_REFINER",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "label": "CFG",
+          "localized_name": "CFG",
+          "name": "CFG",
+          "type": "FLOAT",
+          "links": []
+        },
+        {
+          "label": "CKPT_NAME",
+          "localized_name": "CKPT_NAME",
+          "name": "CKPT_NAME",
+          "type": "COMBO",
+          "links": []
+        },
+        {
+          "label": "SAMPLER",
+          "localized_name": "SAMPLER",
+          "name": "SAMPLER",
+          "type": "COMBO",
+          "links": []
+        },
+        {
+          "label": "SCHEDULER",
+          "localized_name": "SCHEDULER",
+          "name": "SCHEDULER",
+          "type": "COMBO",
+          "links": []
+        },
+        {
+          "label": "CLIP_WIDTH",
+          "localized_name": "CLIP_WIDTH",
+          "name": "CLIP_WIDTH",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "label": "CLIP_HEIGHT",
+          "localized_name": "CLIP_HEIGHT",
+          "name": "CLIP_HEIGHT",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "label": "TEXT_POS_G",
+          "localized_name": "TEXT_POS_G",
+          "name": "TEXT_POS_G",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "label": "TEXT_POS_L",
+          "localized_name": "TEXT_POS_L",
+          "name": "TEXT_POS_L",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "label": "TEXT_NEG_G",
+          "localized_name": "TEXT_NEG_G",
+          "name": "TEXT_NEG_G",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "label": "TEXT_NEG_L",
+          "localized_name": "TEXT_NEG_L",
+          "name": "TEXT_NEG_L",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "label": "MASK",
+          "localized_name": "遮罩",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        },
+        {
+          "label": "CONTROL_NET",
+          "localized_name": "ControlNet",
+          "name": "CONTROL_NET",
+          "type": "CONTROL_NET",
+          "links": []
+        },
+        {
+          "label": "LORA_STACK",
+          "localized_name": "LORA_STACK",
+          "name": "LORA_STACK",
+          "type": "LORA_STACK",
+          "links": []
+        },
+        {
+          "label": "CLIP_ENCODER",
+          "localized_name": "CLIP_ENCODER",
+          "name": "CLIP_ENCODER",
+          "type": "CLIP_ENCODER",
+          "links": []
+        },
+        {
+          "label": "LORA_PIPE",
+          "localized_name": "LORA_PIPE",
+          "name": "LORA_PIPE",
+          "type": "ED_LORA_PIPE",
+          "links": []
+        },
+        {
+          "label": "XY_RAW_POSITIVE",
+          "localized_name": "XY_RAW_POSITIVE",
+          "name": "XY_RAW_POSITIVE",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "label": "XY_RAW_NEGATIVE",
+          "localized_name": "XY_RAW_NEGATIVE",
+          "name": "XY_RAW_NEGATIVE",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "label": "CNET_STACK",
+          "localized_name": "CNET_STACK",
+          "name": "CNET_STACK",
+          "type": "CONTROL_NET_STACK",
+          "links": []
+        }
+      ],
+      "title": "Context Big ED · holds model/clip/vae/prompt/latent"
+    },
+    {
+      "id": 13,
+      "type": "KSampler (Efficient) 💬ED",
+      "pos": [
+        3020.0,
+        115.0
+      ],
+      "size": [
+        340.0,
+        590.0
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "efficiency-nodes-ED",
+        "ver": "e5b5ded",
+        "Node name for S&R": "KSampler (Efficient) 💬ED",
+        "MaskDetailer mode": false,
+        "(MaskDetailer) drop size": 5,
+        "(MaskDetailer) cycle": 1,
+        "(MaskDetailer) inpaint model enable": false,
+        "(MaskDetailer) noise mask feather": 20,
+        "Use tiled VAE decode": false
+      },
+      "inputs": [
+        {
+          "label": "context",
+          "localized_name": "context",
+          "name": "context",
+          "type": "RGTHREE_CONTEXT",
+          "link": 13
+        },
+        {
+          "label": "set_seed_cfg_sampler",
+          "localized_name": "set_seed_cfg_sampler",
+          "name": "set_seed_cfg_sampler",
+          "type": "COMBO",
+          "widget": {
+            "name": "set_seed_cfg_sampler"
+          },
+          "link": null
+        },
+        {
+          "label": "seed",
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": 14
+        },
+        {
+          "label": "steps",
+          "localized_name": "steps",
+          "name": "steps",
+          "type": "INT",
+          "widget": {
+            "name": "steps"
+          },
+          "link": 15
+        },
+        {
+          "label": "cfg",
+          "localized_name": "cfg",
+          "name": "cfg",
+          "type": "FLOAT",
+          "widget": {
+            "name": "cfg"
+          },
+          "link": null
+        },
+        {
+          "label": "sampler_name",
+          "localized_name": "sampler_name",
+          "name": "sampler_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "sampler_name"
+          },
+          "link": null
+        },
+        {
+          "label": "scheduler",
+          "localized_name": "scheduler",
+          "name": "scheduler",
+          "type": "COMBO",
+          "widget": {
+            "name": "scheduler"
+          },
+          "link": null
+        },
+        {
+          "label": "denoise",
+          "localized_name": "denoise",
+          "name": "denoise",
+          "type": "FLOAT",
+          "widget": {
+            "name": "denoise"
+          },
+          "link": null
+        },
+        {
+          "label": "guide_size",
+          "localized_name": "guide_size",
+          "name": "guide_size",
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "guide_size"
+          },
+          "link": null
+        },
+        {
+          "label": "guide_size_for",
+          "localized_name": "guide_size_for",
+          "name": "guide_size_for",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "guide_size_for"
+          },
+          "link": null
+        },
+        {
+          "label": "max_size",
+          "localized_name": "max_size",
+          "name": "max_size",
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "max_size"
+          },
+          "link": null
+        },
+        {
+          "label": "feather",
+          "localized_name": "feather",
+          "name": "feather",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "feather"
+          },
+          "link": null
+        },
+        {
+          "label": "crop_factor",
+          "localized_name": "crop_factor",
+          "name": "crop_factor",
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "crop_factor"
+          },
+          "link": null
+        },
+        {
+          "label": "positive_opt",
+          "localized_name": "positive_opt",
+          "name": "positive_opt",
+          "shape": 7,
+          "type": "CONDITIONING",
+          "link": null
+        },
+        {
+          "label": "script",
+          "localized_name": "script",
+          "name": "script",
+          "shape": 7,
+          "type": "SCRIPT",
+          "link": null
+        },
+        {
+          "label": "preview_method",
+          "localized_name": "preview_method",
+          "name": "preview_method",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "preview_method"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CONTEXT",
+          "localized_name": "CONTEXT",
+          "name": "CONTEXT",
+          "type": "RGTHREE_CONTEXT",
+          "links": [
+            20
+          ]
+        },
+        {
+          "label": "OUTPUT_IMAGE",
+          "localized_name": "OUTPUT_IMAGE",
+          "name": "OUTPUT_IMAGE",
+          "type": "IMAGE",
+          "links": [
+            21
+          ]
+        },
+        {
+          "label": "STEPS_INT",
+          "localized_name": "STEPS_INT",
+          "name": "STEPS_INT",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "label": "XY_PLOT_IMAGE",
+          "localized_name": "XY_PLOT_IMAGE",
+          "name": "XY_PLOT_IMAGE",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "from node only",
+        976642874912880,
+        "fixed",
+        4,
+        1.0,
+        "euler",
+        "simple",
+        1.0,
+        512.0,
+        true,
+        1216.0,
+        15,
+        3.0,
+        "none"
+      ],
+      "widgets_values_named": {
+        "set_seed_cfg_sampler": "from node only",
+        "seed": 976642874912880,
+        "control_after_generate": "fixed",
+        "steps": 4,
+        "cfg": 1.0,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0,
+        "guide_size": 512.0,
+        "guide_size_for": true,
+        "max_size": 1216.0,
+        "feather": 15,
+        "crop_factor": 3.0,
+        "preview_method": "none"
+      },
+      "color": "#232",
+      "bgcolor": "#353",
+      "shape": 1,
+      "title": "KSampler (Efficient) ED · 4-step MOSS"
+    },
+    {
+      "id": 14,
+      "type": "StringFormat",
+      "pos": [
+        3440.0,
+        115.0
+      ],
+      "size": [
+        380.0,
+        190.0
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "showAdvanced": null,
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "a",
+          "locked": null,
+          "name": "values.a",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "*",
+          "pos": null,
+          "link": 23
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "b",
+          "locked": null,
+          "name": "values.b",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "*",
+          "pos": null,
+          "link": 24
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "c",
+          "locked": null,
+          "name": "values.c",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "*",
+          "pos": null,
+          "link": 25
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "d",
+          "locked": null,
+          "name": "values.d",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "*",
+          "pos": null,
+          "link": null
+        },
+        {
+          "label": "f_string",
+          "localized_name": "f_string",
+          "name": "f_string",
+          "type": "STRING",
+          "widget": {
+            "name": "f_string"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "STRING",
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "slot_index": null,
+          "links": [
+            22
+          ]
+        }
+      ],
+      "title": "Filename format · 8A 导出命名",
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.49.0",
+        "Node name for S&R": "StringFormat"
+      },
+      "widgets_values": [
+        "%date:HH-mm-ss%_moss_base_turbo_v1_euler_simple_{c}_{a}_{b}"
+      ],
+      "widgets_values_named": {
+        "f_string": "%date:HH-mm-ss%_moss_base_turbo_v1_euler_simple_{c}_{a}_{b}"
+      }
+    },
+    {
+      "id": 15,
+      "type": "Save Image 🔔ED",
+      "pos": [
+        3440.0,
+        380.0
+      ],
+      "size": [
+        330.0,
+        520.0
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "efficiency-nodes-ED",
+        "ver": "359eba8cd8f0b5380252995c1bc6df407d066cb0",
+        "Node name for S&R": "Save Image 🔔ED",
+        "Play sound": true,
+        "Sound Volume": 0.9
+      },
+      "inputs": [
+        {
+          "label": "context_opt",
+          "localized_name": "context_opt",
+          "name": "context_opt",
+          "shape": 7,
+          "type": "RGTHREE_CONTEXT",
+          "link": 20
+        },
+        {
+          "label": "image_opt",
+          "localized_name": "image_opt",
+          "name": "image_opt",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 21
+        },
+        {
+          "label": "filename_prefix",
+          "localized_name": "filename_prefix",
+          "name": "filename_prefix",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": 22
+        },
+        {
+          "label": "used_seed",
+          "localized_name": "used_seed",
+          "name": "used_seed",
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "used_seed"
+          },
+          "link": 16
+        },
+        {
+          "label": "output_folder",
+          "localized_name": "output_folder",
+          "name": "output_folder",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "output_folder"
+          },
+          "link": null
+        },
+        {
+          "label": "lora_pipe",
+          "localized_name": "lora_pipe",
+          "name": "lora_pipe",
+          "shape": 7,
+          "type": "ED_LORA_PIPE",
+          "link": 19
+        },
+        {
+          "label": "selected_loras",
+          "localized_name": "selected_loras",
+          "name": "selected_loras",
+          "shape": 7,
+          "type": "STRING",
+          "link": 17
+        },
+        {
+          "label": "info",
+          "localized_name": "info",
+          "name": "info",
+          "shape": 7,
+          "type": "STRING",
+          "link": 18
+        },
+        {
+          "label": "positive_prompt",
+          "localized_name": "positive_prompt",
+          "name": "positive_prompt",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "negative_prompt",
+          "localized_name": "negative_prompt",
+          "name": "negative_prompt",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "label": "model_name",
+          "localized_name": "model_name",
+          "name": "model_name",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": null,
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        "%date:yyyy-MM-dd%",
+        -1,
+        "%date:yyyy-MM-dd%"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "%date:yyyy-MM-dd%",
+        "used_seed": -1,
+        "output_folder": "%date:yyyy-MM-dd%"
+      },
+      "color": "#322",
+      "bgcolor": "#533",
+      "shape": 1,
+      "title": "Save Image ED · %date:yyyy-MM-dd%"
+    },
+    {
+      "id": 16,
+      "type": "PreviewAny",
+      "pos": [
+        1100.0,
+        560.0
+      ],
+      "size": [
+        410.0,
+        220.0
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.25.0",
+        "Node name for S&R": "PreviewAny",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "label": "source",
+          "localized_name": "源",
+          "name": "source",
+          "type": "*",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "label": "STRING",
+          "localized_name": "字符串",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "title": "Normalizer INFO · 归一化明细"
+    },
+    {
+      "id": 17,
+      "type": "PreviewAny",
+      "pos": [
+        1610.0,
+        510.0
+      ],
+      "size": [
+        410.0,
+        220.0
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.25.0",
+        "Node name for S&R": "PreviewAny",
+        "ue_properties": {
+          "widget_ue_connectable": {},
+          "version": "7.8",
+          "input_ue_unconnectable": {}
+        }
+      },
+      "inputs": [
+        {
+          "label": "source",
+          "localized_name": "源",
+          "name": "source",
+          "type": "*",
+          "link": 28
+        }
+      ],
+      "outputs": [
+        {
+          "label": "STRING",
+          "localized_name": "字符串",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "title": "Random Selector INFO · seed / selected / fixed"
+    },
+    {
+      "id": 18,
+      "type": "Note",
+      "pos": [
+        550.0,
+        800.0
+      ],
+      "size": [
+        1450.0,
+        470.0
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "title": "说明 · ED MOSS 文生图简略工作流（参考 8A）",
+      "widgets_values": [
+        "ED MOSS 文生图简略工作流（参考 MOSS_文生图_Int_8A.json，仅使用 ComfyUI 核心节点 + efficiency-nodes-ED）\n\n接线（线性）：\nUNETLoader.MODEL → Power Lora Loader ED.model\nPower Lora Loader ED.LORA_PIPE → LoRA Weight Normalizer ED.lora_pipe\nLoRA Weight Normalizer ED.LORA_PIPE → LoRA Random Selector ED.lora_pipe\nLoRA Random Selector ED.MODEL → Context Big ED.model → KSampler (Efficient) ED\nLoRA Random Selector ED.LORA_PIPE → Context Big.lora_pipe / Save Image 🔔ED.lora_pipe\nLoRA Random Selector ED.SEED / SELECTED / INFO → Save Image 🔔ED 与 8A 命名 / 元数据\n\n模型：moss_base_turbo_v1.1_int8_convrot.safetensors；CLIP：moss_sft_txt_qwen3.5_9b_int8_convrot.safetensors（moss_image, cpu）；VAE：flux2-vae.safetensors；分辨率 880×1184（8A 的 3:4 / 1MP 结果）。\n采样：4 步、CFG 1.0、euler / simple（与 8A 生效值一致）；Seed / Steps 由 PrimitiveInt 提供。\n\nLoRA（Power Lora Loader ED 仅 9 行，全部启用）：\n  moss_sft_4step_chk60000_rank_64_lora_comfyui = 1.0\n  moss-masterpieces-moss-timestep = 0.8\n  moss_photo_background_v5 = 0.6\n  moss_image_lora-000020 = 0.6\n  nai5_2750steps = 0.6\n  nai5v2 = 0.4\n  mossStyleNai5_v1 = 0.4\n  anima-mig-doc-v2-comfy = 0.6\n  Sonsp_Moss_Style_v3_10000 = 0.6\n\nNormalize / Random Selector 排除：\n• Normalizer：mode=normalize，min_strength_map=0.05（优先于 target_weight=5），rounding_normalize=关闭，rounding_exclude=保留1位小数点；\n  exclude_count=1：moss_sft_4step_chk60000_rank_64_lora_comfyui（开关 ON，倍率 1.0）→ 固定 1.0 不参与归一化；\n  其余 8 行参与归一化，min_strength_map=0.05 → 系数 0.125：0.8→0.1、0.6→0.075、0.4→0.05。\n• Random Selector：apply_normalizer=true、use_normalizer_excludes=true（4step 不参与随机并固定保留）、\n  remove_unselected_loras=false、lora_count=2、rounding=1位小数点、random_seed=0（每次随机）、Model1/Model2 范围 0.2~1.0；\n  从 8 个参与行随机抽 2 行覆盖强度，并按 Normalizer 配置重新映射。\n\n导出文件夹 / 文件名（与 8A 一致）：\n• output_folder = %date:yyyy-MM-dd% → ComfyUI/output/YYYY-MM-DD/\n• filename_prefix = %date:HH-mm-ss%_moss_base_turbo_v1_euler_simple_{Steps}_{SelectorSEED}_{Seed}\n• 最终文件名：HH-MM-SS_moss_base_turbo_v1_euler_simple_4_<SelectorSEED>_<Seed>_00001_.png\n• 已省略 8A 中与本简略版无关的分支（图生图、放大、Detailer、BiRefNet、XY、翻译、LLM 提示词、Wildcard、ShowText 调试等）。"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      9,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      9,
+      1,
+      10,
+      0,
+      "ED_LORA_PIPE"
+    ],
+    [
+      3,
+      10,
+      1,
+      16,
+      0,
+      "STRING"
+    ],
+    [
+      4,
+      10,
+      2,
+      11,
+      0,
+      "ED_LORA_PIPE"
+    ],
+    [
+      5,
+      11,
+      0,
+      12,
+      1,
+      "MODEL"
+    ],
+    [
+      6,
+      11,
+      1,
+      12,
+      25,
+      "ED_LORA_PIPE"
+    ],
+    [
+      7,
+      9,
+      0,
+      12,
+      0,
+      "RGTHREE_CONTEXT"
+    ],
+    [
+      8,
+      2,
+      0,
+      12,
+      2,
+      "CLIP"
+    ],
+    [
+      9,
+      3,
+      0,
+      12,
+      3,
+      "VAE"
+    ],
+    [
+      10,
+      6,
+      0,
+      12,
+      4,
+      "CONDITIONING"
+    ],
+    [
+      11,
+      7,
+      0,
+      12,
+      5,
+      "CONDITIONING"
+    ],
+    [
+      12,
+      8,
+      0,
+      12,
+      6,
+      "LATENT"
+    ],
+    [
+      13,
+      12,
+      0,
+      13,
+      0,
+      "RGTHREE_CONTEXT"
+    ],
+    [
+      14,
+      4,
+      0,
+      13,
+      2,
+      "INT"
+    ],
+    [
+      15,
+      5,
+      0,
+      13,
+      3,
+      "INT"
+    ],
+    [
+      16,
+      11,
+      3,
+      15,
+      3,
+      "INT"
+    ],
+    [
+      17,
+      11,
+      4,
+      15,
+      6,
+      "STRING"
+    ],
+    [
+      18,
+      11,
+      2,
+      15,
+      7,
+      "STRING"
+    ],
+    [
+      19,
+      11,
+      1,
+      15,
+      5,
+      "ED_LORA_PIPE"
+    ],
+    [
+      20,
+      13,
+      0,
+      15,
+      0,
+      "RGTHREE_CONTEXT"
+    ],
+    [
+      21,
+      13,
+      1,
+      15,
+      1,
+      "IMAGE"
+    ],
+    [
+      22,
+      14,
+      0,
+      15,
+      2,
+      "STRING"
+    ],
+    [
+      23,
+      11,
+      3,
+      14,
+      0,
+      "INT"
+    ],
+    [
+      24,
+      4,
+      0,
+      14,
+      1,
+      "INT"
+    ],
+    [
+      25,
+      5,
+      0,
+      14,
+      2,
+      "INT"
+    ],
+    [
+      26,
+      2,
+      0,
+      6,
+      1,
+      "CLIP"
+    ],
+    [
+      27,
+      6,
+      0,
+      7,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      28,
+      11,
+      2,
+      17,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · Loaders (MOSS int8)",
+      "bounding": [
+        20.0,
+        40.0,
+        460.0,
+        470.0
+      ],
+      "color": "#3f789e",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2 · Power Lora Loader ED · 9-row MOSS stack",
+      "bounding": [
+        520.0,
+        40.0,
+        510.0,
+        710.0
+      ],
+      "color": "#8a6d3b",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3 · LoRA Weight Normalizer ED · normalize + exclude 4step",
+      "bounding": [
+        1060.0,
+        40.0,
+        490.0,
+        760.0
+      ],
+      "color": "#a04b3b",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4 · LoRA Random Selector ED · randomize 2 of 8",
+      "bounding": [
+        1570.0,
+        40.0,
+        500.0,
+        710.0
+      ],
+      "color": "#5b7f3a",
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "5 · Prompt / Context Big ED / KSampler ED / Save Image ED",
+      "bounding": [
+        2090.0,
+        40.0,
+        1760.0,
+        1060.0
+      ],
+      "color": "#6a4c93",
+      "flags": {}
+    },
+    {
+      "id": 6,
+      "title": "6 · 说明（Normalizer / Random Selector 排除与导出命名）",
+      "bounding": [
+        520.0,
+        750.0,
+        1510.0,
+        560.0
+      ],
+      "color": "#3b4252",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.55,
+      "offset": [
+        20.0,
+        40.0
+      ]
+    }
+  },
+  "version": 0.4
+}
