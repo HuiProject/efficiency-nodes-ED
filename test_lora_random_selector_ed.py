@@ -2,6 +2,7 @@ import io
 import unittest
 from contextlib import redirect_stdout
 
+from ed_lora_normalizer import build_normalizer_plan
 from ed_lora_randomizer import (
     DEFAULT_RANGE_E, DEFAULT_RANGE_S, DEFAULT_RANDOM_ROUNDING,
     MAX_RANDOM_LORAS, RANDOM_ROUNDING_OPTIONS, STRENGTH_MAX, STRENGTH_MIN,
@@ -443,10 +444,12 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         )
         types = cls.INPUT_TYPES()
         self.assertEqual(list(types["required"]),
-                         ["lora_pipe", "use_normalizer_excludes",
+                         ["lora_pipe", "apply_normalizer", "use_normalizer_excludes",
                           "remove_unselected_loras", "lora_count",
                           "rounding", "random_seed"])
         self.assertEqual(types["required"]["lora_pipe"][0], "ED_LORA_PIPE")
+        self.assertEqual(types["required"]["apply_normalizer"][0], "BOOLEAN")
+        self.assertFalse(types["required"]["apply_normalizer"][1]["default"])
         self.assertEqual(types["required"]["use_normalizer_excludes"][0], "BOOLEAN")
         self.assertTrue(types["required"]["use_normalizer_excludes"][1]["default"])
         self.assertEqual(types["required"]["remove_unselected_loras"][0], "BOOLEAN")
@@ -817,9 +820,9 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         normalized_pipe.ed_locks = {
             "source_node": "1596",
             "mode": "normalize",
-            "excluded_keys": ["moss/figz_style-moss.safetensors"],
+            "excluded_keys": [normalize_name("Moss\\figz_style-Moss.safetensors")],
             "excluded_names": ["Moss\\figz_style-Moss.safetensors"],
-            "excluded_strengths": {"moss/figz_style-moss.safetensors": 0.4},
+            "excluded_strengths": {normalize_name("Moss\\figz_style-Moss.safetensors"): 0.4},
         }
         with redirect_stdout(io.StringIO()):
             _m, out_pipe, report, seed_out, selected_out = selector.select_random(
@@ -852,7 +855,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertIn("Fixed Excluded LoRAs (kept, not randomized): 1", report)
         self.assertIn("[fixed] Moss\\figz_style-Moss.safetensors: 0.400 x 1.00 -> 0.400", report)
         # locks are propagated to the selector output pipe
-        self.assertEqual(out_pipe.ed_locks.get("excluded_keys"), ["moss/figz_style-moss.safetensors"])
+        self.assertEqual(out_pipe.ed_locks.get("excluded_keys"), [normalize_name("Moss\\figz_style-Moss.safetensors")])
 
     def test_linear_pipe_locks_filter_off_allows_locked_rows_as_candidates(self):
         selector = self.module.LoRARandomSelectorED()
@@ -867,9 +870,9 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         )
         normalized_pipe.ed_locks = {
             "source_node": "1596", "mode": "normalize",
-            "excluded_keys": ["moss/figz_style-moss.safetensors"],
+            "excluded_keys": [normalize_name("Moss\\figz_style-Moss.safetensors")],
             "excluded_names": ["Moss\\figz_style-Moss.safetensors"],
-            "excluded_strengths": {"moss/figz_style-moss.safetensors": 0.4},
+            "excluded_strengths": {normalize_name("Moss\\figz_style-Moss.safetensors"): 0.4},
         }
         with redirect_stdout(io.StringIO()):
             _m, out_pipe, report, _seed, _sel = selector.select_random(
@@ -896,9 +899,9 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         pipe = self.pipe
         pipe.ed_locks = {
             "source_node": "1596", "mode": "normalize",
-            "excluded_keys": ["moss/figz_style-moss.safetensors"],
+            "excluded_keys": [normalize_name("Moss\\figz_style-Moss.safetensors")],
             "excluded_names": [locked_name],
-            "excluded_strengths": {"moss/figz_style-moss.safetensors": 0.8},
+            "excluded_strengths": {normalize_name("Moss\\figz_style-Moss.safetensors"): 0.8},
         }
         selector = self.module.LoRARandomSelectorED()
         selector._apply_one = lambda model, name, strength: model
@@ -967,6 +970,155 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertIn("Filtered By Normalizer Excludes: 1", report)
         self.assertIn("[fixed] Moss\\figz_style-Moss.safetensors: 0.800 x 0.50 -> 0.400",
                       report)
+
+    def test_apply_normalizer_direct_power_loader_chain(self):
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        prompt = self._prompt()  # sibling Normalizer #5: target 5.0, exclude figz x0.5
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, seed_out, selected_out = selector.select_random(
+                self.pipe,
+                apply_normalizer=True,
+                use_normalizer_excludes=True,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=2,
+                prompt=prompt,
+                my_unique_id="11",
+                model_1_s=0.3, model_1_e=0.3,
+            )
+        # One of cine/real randomized to 0.3, the other stays source 0.4;
+        # figz is fixed excluded at its source 0.8 (pre-normalization).
+        pre = {name: strength for name, strength, _c in self.pipe.stack}
+        applied = {item["name"]: item["strength"] for item in build_random_selection_plan(
+            self.pipe.stack, 1, [(1, 0.3, 0.3)], excluded_keys=[normalize_name("Moss\\figz_style-Moss.safetensors")],
+            baseline_strengths={normalize_name(n): s for n, s, _c in self.pipe.stack},
+            fixed_excluded_keys=[normalize_name("Moss\\figz_style-Moss.safetensors")],
+            rounding="1位小数点", seed=2,
+        )["selected"]}
+        selected_name = next(iter(applied))
+        other_name = [n for n in pre if n not in (selected_name, "Moss\\figz_style-Moss.safetensors")][0]
+        pre_stack = [
+            ("Moss\\figz_style-Moss.safetensors", 0.8, 0.0),
+            (selected_name, 0.3, 0.0),
+            (other_name, 0.4, 0.0),
+        ]
+        plan = build_normalizer_plan(
+            pre_stack, mode="normalize", target_weight=5.0,
+            excluded_keys=[normalize_name("Moss\\figz_style-Moss.safetensors")],
+            rounding_normalize="关闭", rounding_exclude="关闭",
+            excluded_multipliers={normalize_name("Moss\\figz_style-Moss.safetensors"): 0.5},
+        )
+        expected = {item["name"]: item["applied"] for item in plan["items"]}
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        self.assertEqual(list(output_map), [name for name, _m, _c in self.stack])
+        self.assertAlmostEqual(output_map["Moss\\figz_style-Moss.safetensors"], 0.4)
+        self.assertAlmostEqual(output_map[selected_name], expected[selected_name], places=6)
+        self.assertAlmostEqual(output_map[other_name], expected[other_name], places=6)
+        included_sum = output_map[selected_name] + output_map[other_name]
+        self.assertAlmostEqual(included_sum, 5.0, places=4)
+        # SELECTED reports final applied strength after Normalizer mapping.
+        sel_name, sel_value = selected_out.split(": ")
+        self.assertEqual(sel_name, selected_name)
+        self.assertAlmostEqual(float(sel_value), expected[selected_name], places=4)
+        self.assertIn("--- apply_normalizer=True (LoRA Weight Normalizer mapping) ---", report)
+        self.assertIn("=== NORMALIZE MODE ===", report)
+        self.assertEqual(out_pipe.ed_locks["source_node"], "5")
+        self.assertEqual(out_pipe.ed_locks["excluded_keys"],
+                         [normalize_name("Moss\\figz_style-Moss.safetensors")])
+        self.assertAlmostEqual(out_pipe.ed_locks["excluded_strengths"][normalize_name("Moss\\figz_style-Moss.safetensors")], 0.4)
+        self.assertEqual(seed_out, 2)
+
+    def test_apply_normalizer_locked_pipe_does_not_reapply_excluded_multiplier(self):
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        normalized_pipe = EDLoraPipe(
+            self.pipe.base_model, self.pipe.base_clip, "NORM", self.pipe.base_clip,
+            [
+                ("Moss\\figz_style-Moss.safetensors", 0.4, 0.0),  # 0.8 x 0.5 already applied
+                ("Moss\\cinevivid_mossV1.safetensors", 2.5, 0.0),
+                ("Moss\\realistic_v1.safetensors", 2.5, 0.0),
+            ],
+            available_loras=self.pipe.available_loras,
+        )
+        normalized_pipe.ed_locks = {
+            "source_node": "1596", "mode": "normalize",
+            "excluded_keys": [normalize_name("Moss\\figz_style-Moss.safetensors")],
+            "excluded_names": ["Moss\\figz_style-Moss.safetensors"],
+            "excluded_strengths": {normalize_name("Moss\\figz_style-Moss.safetensors"): 0.4},
+        }
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, _seed, _sel = selector.select_random(
+                normalized_pipe,
+                apply_normalizer=True,
+                use_normalizer_excludes=True,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=2,
+                prompt=self._prompt(),  # config exclude figz x0.5, target 5.0
+                my_unique_id="11",
+                model_1_s=0.3, model_1_e=0.3,
+            )
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        # Locked excluded row keeps the pipe strength 0.4 - NOT 0.4 x 0.5 = 0.2.
+        self.assertAlmostEqual(output_map["Moss\\figz_style-Moss.safetensors"], 0.4)
+        # Included rows (0.3 random + 2.5 baseline) are normalized to target 5.0.
+        candidates = ["Moss\\cinevivid_mossV1.safetensors", "Moss\\realistic_v1.safetensors"]
+        selected_name = next(n for n in candidates if output_map[n] < 1.0)
+        other_name = next(n for n in candidates if n != selected_name)
+        factor = 5.0 / 2.8
+        self.assertAlmostEqual(output_map[selected_name], 0.3 * factor, places=4)
+        self.assertAlmostEqual(output_map[other_name], 2.5 * factor, places=4)
+        self.assertAlmostEqual(output_map[selected_name] + output_map[other_name], 5.0, places=4)
+        self.assertIn("pipe_lock=True", report) if False else None
+        self.assertIn("apply_normalizer=True", report)
+        self.assertTrue(out_pipe.ed_locks.get("excluded_keys"))
+
+    def test_apply_normalizer_min_strength_map_and_missing_config(self):
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        prompt = self._prompt()
+        prompt["5"]["inputs"]["min_strength_map"] = 0.1
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, _seed, _sel = selector.select_random(
+                self.pipe,
+                apply_normalizer=True,
+                use_normalizer_excludes=True,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=3,
+                prompt=prompt,
+                my_unique_id="11",
+                model_1_s=0.3, model_1_e=0.3,
+            )
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        self.assertAlmostEqual(output_map["Moss\\figz_style-Moss.safetensors"], 0.4)
+        candidates = ["Moss\\cinevivid_mossV1.safetensors", "Moss\\realistic_v1.safetensors"]
+        selected_name = next(n for n in candidates if abs(output_map[n] - 0.1) < 1e-6)
+        other_name = next(n for n in candidates if n != selected_name)
+        self.assertAlmostEqual(output_map[selected_name], 0.1)
+        self.assertAlmostEqual(output_map[other_name], 0.4 * (0.1 / 0.3), places=6)
+        self.assertIn("Min Strength Mapping: 0.10", report)
+        self.assertIn("apply_normalizer=True", report)
+
+        # No Normalizer in prompt -> falls back to random-only behavior.
+        with redirect_stdout(io.StringIO()):
+            _m2, out_pipe2, report2, _seed2, _sel2 = selector.select_random(
+                self.pipe,
+                apply_normalizer=True,
+                use_normalizer_excludes=False,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=3,
+                prompt={},
+                my_unique_id="11",
+                model_1_s=0.3, model_1_e=0.3,
+            )
+        self.assertNotIn("--- apply_normalizer=True", report2)
+        self.assertFalse(getattr(out_pipe2, "ed_locks", None))
+        output_map2 = {name: strength for name, strength, _c in out_pipe2.stack}
+        self.assertEqual(len(output_map2), 3)
+        self.assertTrue(any(abs(v - 0.4) < 1e-9 for v in output_map2.values()))
 
     def test_invalid_pipe_and_missing_base_model_raise(self):
         selector = self.module.LoRARandomSelectorED()

@@ -274,11 +274,21 @@ class TestEDImageMetadataNodes(unittest.TestCase):
                         if len(v) > 1 and isinstance(v[1], dict)
                         and not v[1].get("forceInput")
                         and v[0] in ("STRING", "INT", "FLOAT", "BOOLEAN")]
-        self.assertEqual(widget_names, ["filename_prefix", "used_seed"])
+        self.assertEqual(widget_names, ["filename_prefix", "used_seed", "output_folder"])
+        self.assertNotIn("seed", opts)
 
+        import ed_civitai_metadata as civitai_module
         node = cls()
         old_server = getattr(self.module.PromptServer, "instance", None)
         self.module.PromptServer.instance = self._fake_server()
+        old_model_hash = civitai_module.model_hash_for_name
+        old_lora_hashes = civitai_module.lora_hashes_for_rows
+        civitai_module.model_hash_for_name = lambda name: "ABCDEF123456" if name else ""
+        civitai_module.lora_hashes_for_rows = lambda rows: [
+            (str(row[0]).replace("\\", "/").split("/")[-1].rsplit(".", 1)[0],
+             f"00000000000{index}"[:12].upper())
+            for index, row in enumerate(rows or [], start=1)
+        ]
         try:
             pipe = EDLoraPipe("B", "C", "M", "C", [
                 ("Moss\\figz_style-Moss.safetensors", 0.5, 0.0),
@@ -311,8 +321,14 @@ class TestEDImageMetadataNodes(unittest.TestCase):
                                  "Moss\\cinevivid_mossV1.safetensors: 1")
                 self.assertIn("=== LoRA RANDOM SELECTOR ===", info.get(ED_INFO_KEY, ""))
                 params = info.get("parameters", "")
+                self.assertIn("Steps: 0", params)
+                self.assertIn("Sampler: Euler", params)
                 self.assertIn("Seed: 364974507", params)
                 self.assertIn("Size: 8x8", params)
+                self.assertIn("Model: Unknown", params)
+                self.assertIn('Lora hashes: "figz_style-Moss: 000000000001, cinevivid_mossV1: 000000000002"', params)
+                self.assertIn('Hashes: {"LORA:figz_style-Moss":"000000000001","LORA:cinevivid_mossV1":"000000000002"}', params)
+                self.assertIn("Negative prompt:", params)
                 self.assertIn("prompt", info)
                 self.assertIn("workflow", info)
                 meta = self.module.read_lora_metadata_from_info(info)
@@ -343,6 +359,161 @@ class TestEDImageMetadataNodes(unittest.TestCase):
                     self.assertNotIn(key, plain_info)
                 self.assertIn("prompt", plain_info)
                 self.assertIn("workflow", plain_info)
+        finally:
+            civitai_module.model_hash_for_name = old_model_hash
+            civitai_module.lora_hashes_for_rows = old_lora_hashes
+            self.module.PromptServer.instance = old_server
+
+    def test_new_load_image_info_ed_contract_and_metadata(self):
+        import folder_paths
+        from PIL.PngImagePlugin import PngInfo
+        mapping = self.module.NODE_CLASS_MAPPINGS
+        cls = mapping.get("Load Image with LoRA Info 💬ED")
+        self.assertIsNotNone(cls)
+        self.assertEqual(cls.RETURN_TYPES,
+                         ("IMAGE", "MASK", "STRING", "INT", "STRING", "STRING"))
+        self.assertEqual(cls.RETURN_NAMES,
+                         ("IMAGE", "MASK", "INFO", "SEED",
+                          "SELECTED_LORAS", "ALL_LORAS"))
+        self.assertIn("image", cls.INPUT_TYPES()["required"])
+        input_dir = folder_paths.get_input_directory()
+        os.makedirs(input_dir, exist_ok=True)
+        name = f"_tmp_ed_loadinfo_test_{os.getpid()}.png"
+        path = os.path.join(input_dir, name)
+        img = Image.new("RGB", (8, 8), (64, 64, 64))
+        pnginfo = PngInfo()
+        pnginfo.add_text(ED_SEED_KEY, "2024")
+        pnginfo.add_text(ED_SELECTED_KEY, "Moss\\a.safetensors: 0.5")
+        pnginfo.add_text(ED_ALL_KEY, "Moss\\a.safetensors: 0.5\nMoss\\b.safetensors: 1")
+        pnginfo.add_text(ED_INFO_KEY, "=== LoRA RANDOM SELECTOR ===\nraw")
+        pnginfo.add_text("parameters", "test prompt\nNegative prompt: \nSteps: 4, Seed: 2024")
+        img.save(path, pnginfo=pnginfo)
+        try:
+            output_image, output_mask, info_text, seed, selected, all_rows = cls().load_image_info(name)
+            self.assertEqual(output_image.shape[0], 1)
+            self.assertEqual(seed, 2024)
+            self.assertEqual(selected, "Moss\\a.safetensors: 0.5")
+            self.assertEqual(all_rows, "Moss\\a.safetensors: 0.5\nMoss\\b.safetensors: 1")
+            self.assertIn("=== LoRA RANDOM SELECTOR ===", info_text)
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+        # Parameters-only image (e.g. saved by another tool): INFO synthesized, Seed parsed.
+        name2 = f"_tmp_ed_loadinfo_params_test_{os.getpid()}.png"
+        path2 = os.path.join(input_dir, name2)
+        pnginfo2 = PngInfo()
+        pnginfo2.add_text("parameters", (
+            "<lora:Moss\\x.safetensors:0.25> a photo\n"
+            "Negative prompt: bad\n"
+            "Steps: 8, Sampler: Euler, CFG scale: 2, Seed: 333, Size: 32x32"
+        ))
+        Image.new("RGB", (8, 8), (32, 32, 32)).save(path2, pnginfo=pnginfo2)
+        try:
+            _img, _mask, info_text2, seed2, selected2, all_rows2 = cls().load_image_info(name2)
+            self.assertEqual(seed2, 333)
+            self.assertEqual(selected2, "")
+            self.assertEqual(all_rows2, "Moss\\x.safetensors: 0.25")
+            self.assertIn("=== IMAGE LORA INFO ===", info_text2)
+            self.assertIn("Seed: 333", info_text2)
+        finally:
+            try:
+                os.remove(path2)
+            except OSError:
+                pass
+
+    def test_save_image_ed_output_folder_and_filename_separation(self):
+        import torch
+        node_cls = self.module.SaveImage_ED
+        self.assertEqual(node_cls.resolve_output_target("ComfyUI", ""), ("", "ComfyUI"))
+        folder, name = node_cls.resolve_output_target("a/b/c", "")
+        self.assertEqual((folder, name), ("a/b", "c"))
+        folder, name = node_cls.resolve_output_target("legacy/name", "MOSS/sub")
+        self.assertEqual((folder, name), ("MOSS/sub", "name"))
+        folder, name = node_cls.resolve_output_target(
+            "%date:yyyy-MM-dd%/%date:MM-dd%", "")
+        self.assertRegex(folder, r"^\d{4}-\d{2}-\d{2}$")
+        self.assertRegex(name, r"^\d{2}-\d{2}$")
+        self.assertEqual(self.module.expand_ed_date_tokens("x/%date:yyyy%/%date:MM%/%date:dd%"),
+                         __import__("datetime").datetime.now().strftime("x/%Y/%m/%d"))
+
+        node = node_cls()
+        old_server = getattr(self.module.PromptServer, "instance", None)
+        self.module.PromptServer.instance = self._fake_server()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                node.output_dir = tmp
+                result = node.save_images(
+                    image_opt=torch.rand(1, 8, 8, 3),
+                    filename_prefix="avatar",
+                    output_folder="chars/hero",
+                    prompt={"1": {"class_type": "Save Image 🔔ED", "inputs": {}}},
+                    unique_id="10",
+                )
+                image = result["ui"]["images"][0]
+                self.assertEqual(image["filename"].split("_")[0], "avatar")
+                path = os.path.join(tmp, image["subfolder"], image["filename"])
+                self.assertTrue(os.path.exists(path))
+                self.assertIn("hero", image["subfolder"].replace("\\", "/"))
+
+                # Legacy saved filename_prefix with slash and empty output_folder keeps old split.
+                node2 = node_cls()
+                node2.output_dir = tmp
+                result2 = node2.save_images(
+                    image_opt=torch.rand(1, 8, 8, 3),
+                    filename_prefix="legacy/sub/oldname",
+                    prompt={"1": {"class_type": "Save Image 🔔ED", "inputs": {}}},
+                    unique_id="11",
+                )
+                image2 = result2["ui"]["images"][0]
+                path2 = os.path.join(tmp, image2["subfolder"], image2["filename"])
+                self.assertTrue(os.path.exists(path2))
+                self.assertIn("legacy", path2.replace("\\", "/"))
+                self.assertEqual(image2["filename"].split("_")[0], "oldname")
+        finally:
+            self.module.PromptServer.instance = old_server
+
+    def test_save_image_auto_civitai_parameters_without_metadata_inputs(self):
+        import torch
+        node = self.module.SaveImage_ED()
+        old_server = getattr(self.module.PromptServer, "instance", None)
+        self.module.PromptServer.instance = self._fake_server()
+        prompt = {
+            "1": {"class_type": "CLIPTextEncode", "inputs": {"text": "a red fox, masterpiece"}},
+            "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "blurry"}},
+            "3": {"class_type": "KSampler", "inputs": {
+                "seed": 424242, "steps": 20, "cfg": 7.0,
+                "sampler_name": "dpmpp_2m", "scheduler": "karras", "denoise": 1.0,
+                "positive": ["1", 0], "negative": ["2", 0],
+            }},
+        }
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                node.output_dir = tmp
+                result = node.save_images(
+                    image_opt=torch.rand(1, 8, 8, 3),
+                    filename_prefix="auto_meta",
+                    prompt=prompt,
+                    unique_id="20",
+                )
+                image = result["ui"]["images"][0]
+                path = os.path.join(tmp, image["subfolder"], image["filename"])
+                with Image.open(path) as img:
+                    info = dict(img.info)
+                self.assertIn("parameters", info)
+                params = info["parameters"]
+                self.assertTrue(params.startswith("a red fox, masterpiece\nNegative prompt: blurry"))
+                self.assertIn("Steps: 20", params)
+                self.assertIn("Sampler: DPM++ 2M Karras", params)
+                self.assertIn("Schedule type: karras", params)
+                self.assertIn("CFG scale: 7", params)
+                self.assertIn("Seed: 424242", params)
+                self.assertIn("Size: 8x8", params)
+                self.assertIn("Model: Unknown", params)
+                for key in (ED_SEED_KEY, ED_SELECTED_KEY, ED_ALL_KEY, ED_INFO_KEY):
+                    self.assertNotIn(key, info)
         finally:
             self.module.PromptServer.instance = old_server
 

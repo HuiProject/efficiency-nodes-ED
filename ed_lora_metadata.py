@@ -11,6 +11,7 @@ The save node writes two layers of information into PNG text chunks:
 This module is pure logic (no ComfyUI / torch imports) so it is easy to test.
 """
 
+from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 import json
 import re
@@ -95,19 +96,52 @@ def seed_from_parameters(parameters):
     return seed if seed >= 0 else -1
 
 
+def expand_date_tokens(text, now=None):
+    """Expand ``%date:FORMAT%`` tokens (yyyy/MM/dd/HH/mm/ss) in a path segment.
+
+    ComfyUI's Python save path only expands ``%width%``/``%year%`` style tokens
+    after token expansion in the frontend; doing the ``%date:...%`` expansion
+    here keeps folder / filename separation working for API prompts too.
+    """
+    if not text or "%date:" not in str(text):
+        return str(text or "")
+    stamp = now or datetime.now()
+
+    def _replace(match):
+        fmt = match.group(1)
+        for java, dollar in (
+            ("yyyy", "%Y"), ("yy", "%y"), ("MM", "%m"), ("dd", "%d"),
+            ("HH", "%H"), ("mm", "%M"), ("ss", "%S"),
+        ):
+            fmt = fmt.replace(java, dollar)
+        try:
+            return stamp.strftime(fmt)
+        except ValueError:
+            return match.group(0)
+
+    return re.sub(r"%date:([^%]+)%", _replace, str(text))
+
+
 def build_metadata(seed=-1, selected_loras="", lora_pipe=None, info="",
-                   width=0, height=0, extra_info=""):
+                   width=0, height=0, extra_info="", parameters_text=None,
+                   all_loras_text=None):
     """Build PNG text chunks for the given metadata inputs.
 
     Returns ``(chunks, has_metadata)`` where ``chunks`` maps PNG text keywords
-    to plain strings (ready for ``PngInfo.add_text``).  When no metadata input
-    was provided, ``chunks`` is empty and ``has_metadata`` is False so the save
-    node keeps its legacy behaviour (only prompt/workflow chunks).
+    to plain strings (ready for ``PngInfo.add_text``).  When ``parameters_text``
+    is given (Civitai/A1111 metadata built by ``ed_civitai_metadata``) it is
+    written verbatim; otherwise a minimal summary is synthesized when any ED
+    metadata chunk exists.  When no metadata input was provided, ``chunks`` is
+    empty and ``has_metadata`` is False so the save node keeps its legacy
+    behaviour (only prompt/workflow chunks).
     """
     chunks = {}
     seed_value = _parse_seed(seed)
     selected_lines = _clean_lines(selected_loras)
-    all_lines = format_pipe_loras(lora_pipe)
+    if all_loras_text is not None:
+        all_lines = _clean_lines(all_loras_text)
+    else:
+        all_lines = format_pipe_loras(lora_pipe)
     info_text = str(info or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     extra_lines = _clean_lines(extra_info)
 
@@ -120,9 +154,14 @@ def build_metadata(seed=-1, selected_loras="", lora_pipe=None, info="",
     if info_text:
         chunks[ED_INFO_KEY] = info_text
 
-    has_metadata = bool(chunks)
-    if not has_metadata:
+    if parameters_text:
+        chunks["parameters"] = str(parameters_text)
+
+    if not chunks:
         return chunks, False
+
+    if chunks.get("parameters"):
+        return chunks, True
 
     sections = []
     if selected_lines:
@@ -195,7 +234,7 @@ def _node_sort_key(item):
         return (1, 0, str(key))
 
 
-def prompt_lora_rows(prompt):
+def prompt_lora_rows(prompt, node_ids=None):
     """Best-effort LoRA rows from an embedded API prompt.
 
     Recognizes ``Power Lora Loader`` nodes (``lora_N`` dict rows with
@@ -203,6 +242,7 @@ def prompt_lora_rows(prompt):
     (``lora_name/strength_model``) and ``LoRA Stacker`` style flat rows
     (``lora_name_N`` / ``lora_strength_N``).  Strengths are the values stored
     in the prompt (source strengths, not runtime normalized/random strengths).
+    When ``node_ids`` is given only those prompt nodes are scanned.
     """
     if isinstance(prompt, str):
         try:
@@ -228,8 +268,11 @@ def prompt_lora_rows(prompt):
             value = 1.0
         rows.append((name, value))
 
-    for _node_id, node in sorted(prompt.items(), key=_node_sort_key):
+    allowed = None if node_ids is None else {str(item) for item in node_ids}
+    for node_id, node in sorted(prompt.items(), key=_node_sort_key):
         if not isinstance(node, dict):
+            continue
+        if allowed is not None and str(node_id) not in allowed:
             continue
         class_type = str(node.get("class_type", ""))
         inputs = node.get("inputs") or {}

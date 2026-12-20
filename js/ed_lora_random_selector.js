@@ -2,8 +2,8 @@ import { app } from "../../scripts/app.js";
 
 // ED-owned LoRA Random Selector UI.
 //
-// Backend declares: use_normalizer_excludes, remove_unselected_loras, lora_count, rounding, random_seed and a
-// wildcard optional section that accepts the dynamic range inputs.  For every
+// Backend declares: apply_normalizer, use_normalizer_excludes, remove_unselected_loras,
+// lora_count, rounding, random_seed and a wildcard optional section that accepts the dynamic range inputs.  For every
 // slot 1..lora_count the frontend adds two real number widgets:
 //   model_N_s   label "ModelNS"  (default 0.20, range -10..10, step 0.01)
 //   model_N_e   label "ModelNE"  (default 1.00, range -10..10, step 0.01)
@@ -16,7 +16,7 @@ const DEFAULT_E = 1.0;
 const STRENGTH_MIN = -10;
 const STRENGTH_MAX = 10;
 const STRENGTH_STEP = 0.01;
-const BASE_WIDGET_COUNT = 5; // use_normalizer_excludes, remove_unselected_loras, lora_count, rounding, random_seed
+const BASE_WIDGET_COUNT = 6; // apply_normalizer, use_normalizer_excludes, remove_unselected_loras, lora_count, rounding, random_seed
 const ROW_WIDGET_RE = /^model_(\d+)_([se])$/;
 const ROUNDING_OPTIONS = ["整数", "1位小数点", "2位小数点", "3位小数点"];
 
@@ -168,7 +168,7 @@ function parseBoolean(value) {
 function applyBaseValue(node, name, value) {
     const target = widget(node, name);
     if (!target || value === undefined || value === null) return;
-    if (name === "use_normalizer_excludes" || name === "remove_unselected_loras") {
+    if (name === "apply_normalizer" || name === "use_normalizer_excludes" || name === "remove_unselected_loras") {
         target.value = parseBoolean(value);
     } else if (name === "lora_count") {
         const parsed = countValue(value, target.value ?? 1);
@@ -189,27 +189,47 @@ function restoreSavedRows(node) {
     if (!Array.isArray(saved) && (!named || typeof named !== "object")) return;
 
     const baseNames = [
-        "use_normalizer_excludes", "remove_unselected_loras",
+        "apply_normalizer", "use_normalizer_excludes", "remove_unselected_loras",
         "lora_count", "rounding", "random_seed",
     ];
     let tailOffset = BASE_WIDGET_COUNT;
     if (Array.isArray(saved)) {
-        // New layout: saved[1] is the remove_unselected_loras boolean.
-        // Legacy layout (4 base widgets): [use_normalizer_excludes, lora_count,
-        // rounding, random_seed, model_1_s, model_1_e, ...].
-        const isNewLayout = typeof saved[1] === "boolean";
-        if (isNewLayout) {
+        // Current 6-base layout:
+        //   [apply_normalizer(bool), use_normalizer_excludes(bool),
+        //    remove_unselected_loras(bool), lora_count(number), rounding(str),
+        //    random_seed(number), model_1_s, model_1_e, ...]
+        // Legacy 5-base layout: [use_norm(bool), remove(bool), lora_count(number),
+        //   rounding, random_seed, model_1_s, ...]
+        // Legacy 4-base layout: [use_norm(bool), lora_count(number), rounding,
+        //   random_seed, model_1_s, ...]
+        const isNew6Layout = typeof saved[0] === "boolean"
+            && typeof saved[1] === "boolean"
+            && typeof saved[2] === "boolean"
+            && Number.isFinite(Number(saved[3]));
+        const isLegacy5Layout = typeof saved[0] === "boolean"
+            && typeof saved[1] === "boolean"
+            && Number.isFinite(Number(saved[2]));
+        if (isNew6Layout) {
             for (let index = 0; index < baseNames.length; index++) {
                 if (saved[index] !== undefined) applyBaseValue(node, baseNames[index], saved[index]);
             }
+        } else if (isLegacy5Layout) {
+            const legacy5 = ["use_normalizer_excludes", "remove_unselected_loras",
+                "lora_count", "rounding", "random_seed"];
+            tailOffset = 5;
+            // configure() may have shifted old values into the new leading
+            // apply_normalizer slot; reset it and map the legacy sequence.
+            applyBaseValue(node, "apply_normalizer", false);
+            for (let index = 0; index < legacy5.length; index++) {
+                if (saved[index] !== undefined) applyBaseValue(node, legacy5[index], saved[index]);
+            }
         } else {
-            const legacyNames = ["use_normalizer_excludes", "lora_count", "rounding", "random_seed"];
+            const legacy4 = ["use_normalizer_excludes", "lora_count", "rounding", "random_seed"];
             tailOffset = 4;
-            // ComfyUI's configure() may have assigned saved[1] (lora_count) to
-            // the newly inserted remove_unselected_loras toggle; reset it.
+            applyBaseValue(node, "apply_normalizer", false);
             applyBaseValue(node, "remove_unselected_loras", false);
-            for (let index = 0; index < legacyNames.length; index++) {
-                if (saved[index] !== undefined) applyBaseValue(node, legacyNames[index], saved[index]);
+            for (let index = 0; index < legacy4.length; index++) {
+                if (saved[index] !== undefined) applyBaseValue(node, legacy4[index], saved[index]);
             }
         }
     }
@@ -265,6 +285,79 @@ function restoreSavedRows(node) {
         node: node.id, count, rows: rowIndexes(node), restoredAny,
     });
     node.setDirtyCanvas?.(true, true);
+}
+
+// Conditionally highlight the apply_normalizer toggle bar (yellow when true),
+// matching XY Input: LoRA Sweep / LoRA Plot.
+const APPLY_NORMALIZER_ACTIVE_BG = "#F2C94C";
+const APPLY_NORMALIZER_ACTIVE_BORDER = "#FFE79A";
+const APPLY_NORMALIZER_ACTIVE_TEXT = "#1F1F1F";
+
+function fitText(ctx, text, maxWidth) {
+    const value = String(text ?? "");
+    if (maxWidth <= 0) return "";
+    if (ctx.measureText(value).width <= maxWidth) return value;
+    let cut = value;
+    while (cut.length > 1 && ctx.measureText(cut + "…").width > maxWidth) {
+        cut = cut.slice(0, -1);
+    }
+    return cut + "…";
+}
+
+function drawApplyNormalizerToggle(ctx, node, width, y, height, item, active) {
+    const h = height || LiteGraph.NODE_WIDGET_HEIGHT;
+    const margin = 10;
+    const frameWidth = Number(width) || Number(node?.size?.[0]) || 280;
+    const boxWidth = Math.max(40, frameWidth - margin * 2);
+    const cy = y + h * 0.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(margin, y, boxWidth, h, [h * 0.5]);
+    ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_BG : LiteGraph.WIDGET_BGCOLOR;
+    ctx.fill();
+    ctx.strokeStyle = active ? APPLY_NORMALIZER_ACTIVE_BORDER : LiteGraph.WIDGET_OUTLINE_COLOR;
+    ctx.stroke();
+    ctx.font = `${Math.max(10, Math.round(h * 0.55))}px sans-serif`;
+    ctx.textBaseline = "middle";
+    const circleX = margin + boxWidth - h * 0.45;
+    ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_TEXT : "#333333";
+    ctx.beginPath();
+    ctx.arc(circleX, cy, h * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    if (active) {
+        ctx.strokeStyle = APPLY_NORMALIZER_ACTIVE_BORDER;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+    }
+    const label = String(item.label || item.name || "apply_normalizer");
+    const valueText = item.value ? "true" : "false";
+    const valueWidth = ctx.measureText(valueText).width;
+    const left = margin + 12;
+    const right = circleX - h * 0.36 - 10;
+    const labelWidth = Math.max(0, right - left - valueWidth - 8);
+    if (labelWidth > 4) {
+        ctx.textAlign = "left";
+        ctx.fillStyle = active ? "rgba(31, 31, 31, 0.78)" : LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+        ctx.fillText(fitText(ctx, label, labelWidth), left, cy);
+    }
+    ctx.textAlign = "right";
+    ctx.fillStyle = active ? APPLY_NORMALIZER_ACTIVE_TEXT : LiteGraph.WIDGET_TEXT_COLOR;
+    ctx.fillText(valueText, right, cy);
+    ctx.restore();
+}
+
+function installApplyNormalizerHighlight(node) {
+    const target = widget(node, "apply_normalizer");
+    if (!target || target.__edApplyNormalizerHighlight) return;
+    try {
+        target.draw = function (ctx, nodeArg, width, y, height) {
+            const active = Boolean(this ? this.value : target.value);
+            drawApplyNormalizerToggle(ctx, nodeArg, width, y, height, this || target, active);
+        };
+        target.__edApplyNormalizerHighlight = true;
+    } catch (error) {
+        console.warn("[ED-UI] apply_normalizer highlight draw unavailable", error);
+    }
 }
 
 function initialize(node) {
@@ -328,6 +421,7 @@ function initialize(node) {
 
     ensureRows(node, countValue(countWidget?.value, 1));
     refreshLabels(node);
+    installApplyNormalizerHighlight(node);
 }
 
 app.registerExtension({
@@ -349,6 +443,7 @@ app.registerExtension({
             if (isRandomSelector(node)) {
                 restoreSavedRows(node);
                 refreshLabels(node);
+                installApplyNormalizerHighlight(node);
             }
         }
     },

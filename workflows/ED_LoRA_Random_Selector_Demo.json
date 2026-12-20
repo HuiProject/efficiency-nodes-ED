@@ -1183,6 +1183,16 @@
      "link": 4
     },
     {
+     "label": "apply_normalizer",
+     "localized_name": "apply_normalizer",
+     "name": "apply_normalizer",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "apply_normalizer"
+     },
+     "link": null
+    },
+    {
      "label": "use_normalizer_excludes",
      "localized_name": "use_normalizer_excludes",
      "name": "use_normalizer_excludes",
@@ -1278,6 +1288,7 @@
    ],
    "title": "LoRA Random Selector ED · linear stage 2 (randomize 2 of 5 Normalize LoRAs)",
    "widgets_values": [
+    false,
     true,
     false,
     2,
@@ -1289,6 +1300,7 @@
     0.7
    ],
    "widgets_values_named": {
+    "apply_normalizer": false,
     "use_normalizer_excludes": true,
     "remove_unselected_loras": false,
     "lora_count": 2,
@@ -1618,7 +1630,7 @@
    "outputs": [],
    "title": "说明 · 随机选择 → 归一化 接线",
    "widgets_values": [
-    "LoRA Random Selector 线性接线演练：Power Lora Loader ED → LoRA Weight Normalizer ED → LoRA Random Selector ED → Context Big → KSampler\n\n接线（线性，不并线）：\nUNETLoader.MODEL → Power Lora Loader ED.model\nPower Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer ED.lora_pipe\nLoRA Weight Normalizer ED.LORA_PIPE（新输出：最终有效强度 + 排除行锁定信息）──> LoRA Random Selector ED.lora_pipe\nLoRA Weight Normalizer ED.INFO ──> PreviewAny / ShowText\nLoRA Random Selector ED.MODEL ──> Context Big.model ──> KSampler (Efficient) ED\nLoRA Random Selector ED.LORA_PIPE ──> Context Big.lora_pipe\nLoRA Random Selector ED.INFO / SEED / SELECTED ──> PreviewAny / ShowText / Save Image 🔔ED\n\n语义：\n1) Normalizer 先执行（本图 target_weight = 3.0，排除 4step 倍率 1.0）：\n   • 5 个风格 LoRA 原总权重 2.0 → 归一化系数 1.5：0.8→1.2、0.4→0.6、0.2→0.3；\n   • 被排除的 4step 按 原强度 1.0 × 倍率 1.0 = 1.0 固定保留（不参与归一化）；\n   • LORA_PIPE 携带全部 6 行的最终强度（归一化后的 5 行 + 固定 1.0 的 4step）\n     以及锁定信息（哪些行是 Normalizer 排除行）。\n2) Random Selector 后执行（use_normalizer_excludes = true，lora_count = 2）：\n   • 从 Normalizer 的 LORA_PIPE 读取锁定信息：4step 不参与随机、固定保持 1.0；\n   • 只从 5 个 Normalize LoRA 中随机抽 2 个，用 Model1S~Model1E (0.2~0.8)、\n     Model2S~Model2E (0.3~0.7) 的随机强度覆盖它们的归一化基线（rounding = 2位小数点）；\n   • 其余 3 个未抽中的 Normalize LoRA 保留 Normalizer 的归一化强度（基线），不会删除；\n   • remove_unselected_loras = false（保留全部行）；true 时只保留抽中行 + 固定排除行；\n   • 输出：MODEL（最终模型）、LORA_PIPE（最终有效栈）、INFO、SEED（本次实际 seed，INT）、\n     SELECTED（抽中 LoRA 与强度，name: strength 每行一条）。\n3) 也可以更简单：Power Lora Loader ED.LORA_PIPE → LoRA Random Selector ED（跳过 Normalizer），\n   此时没有锁定排除行，所有启用行都可随机。\n\n生成图元数据记录（可选）：\n• 扩展后的 Save Image 🔔ED 支持可选输入：used_seed（接 Selector.SEED）、selected_loras（接 Selector.SELECTED）、\n  lora_pipe（接 Selector.LORA_PIPE 或 Normalizer.LORA_PIPE，写入全部行及强度）、info（接 INFO 文本）。\n• 写入 PNG 文本块：ed_seed / ed_selected_loras / ed_all_loras / ed_lora_info，并生成 A1111 兼容的\n  parameters 摘要（通用图像信息查看器可显示）。\n• Load Image 💬ED 新增输出 SEED / SELECTED_LORAS / ALL_LORAS / LORA_INFO，可读回保存图的元数据。\n• 若使用 Image Saver (comfyui-image-saver) 的 Load Image with Metadata，可看到 parameters 里的摘要。"
+    "LoRA Random Selector 线性接线演练：Power Lora Loader ED → LoRA Weight Normalizer ED → LoRA Random Selector ED → Context Big → KSampler\n\n接线（线性，不并线）：\nUNETLoader.MODEL → Power Lora Loader ED.model\nPower Lora Loader ED.LORA_PIPE ──> LoRA Weight Normalizer ED.lora_pipe\nLoRA Weight Normalizer ED.LORA_PIPE（新输出：最终有效强度 + 排除行锁定信息）──> LoRA Random Selector ED.lora_pipe\nLoRA Weight Normalizer ED.INFO ──> PreviewAny / ShowText\nLoRA Random Selector ED.MODEL ──> Context Big.model ──> KSampler (Efficient) ED\nLoRA Random Selector ED.LORA_PIPE ──> Context Big.lora_pipe\nLoRA Random Selector ED.INFO / SEED / SELECTED ──> PreviewAny / ShowText / Save Image 🔔ED\n\n语义：\n1) Normalizer 先执行（本图 target_weight = 3.0，排除 4step 倍率 1.0）：\n   • 5 个风格 LoRA 原总权重 2.0 → 归一化系数 1.5：0.8→1.2、0.4→0.6、0.2→0.3；\n   • 被排除的 4step 按 原强度 1.0 × 倍率 1.0 = 1.0 固定保留（不参与归一化）；\n   • LORA_PIPE 携带全部 6 行的最终强度（归一化后的 5 行 + 固定 1.0 的 4step）\n     以及锁定信息（哪些行是 Normalizer 排除行）。\n2) Random Selector 后执行（use_normalizer_excludes = true，lora_count = 2）：\n   • 从 Normalizer 的 LORA_PIPE 读取锁定信息：4step 不参与随机、固定保持 1.0；\n   • 只从 5 个 Normalize LoRA 中随机抽 2 个，用 Model1S~Model1E (0.2~0.8)、\n     Model2S~Model2E (0.3~0.7) 的随机强度覆盖它们的归一化基线（rounding = 2位小数点）；\n   • 其余 3 个未抽中的 Normalize LoRA 保留 Normalizer 的归一化强度（基线），不会删除；\n   • remove_unselected_loras = false（保留全部行）；true 时只保留抽中行 + 固定排除行；\n   • 输出：MODEL（最终模型）、LORA_PIPE（最终有效栈）、INFO、SEED（本次实际 seed，INT）、\n     SELECTED（抽中 LoRA 与强度，name: strength 每行一条）。\n3) 也可以更简单：Power Lora Loader ED.LORA_PIPE → LoRA Random Selector ED（跳过 Normalizer），\n   此时没有锁定排除行，所有启用行都可随机。\n\n生成图元数据记录（可选）：\n• 扩展后的 Save Image 🔔ED 支持可选输入：used_seed（接 Selector.SEED）、selected_loras（接 Selector.SELECTED）、\n  lora_pipe（接 Selector.LORA_PIPE 或 Normalizer.LORA_PIPE，写入全部行及强度）、info（接 INFO 文本）。\n• 写入 PNG 文本块：ed_seed / ed_selected_loras / ed_all_loras / ed_lora_info，并生成 A1111 兼容的\n  parameters 摘要（通用图像信息查看器可显示）。\n• Load Image 💬ED 新增输出 SEED / SELECTED_LORAS / ALL_LORAS / LORA_INFO，可读回保存图的元数据。\n• 若使用 Image Saver (comfyui-image-saver) 的 Load Image with Metadata，可看到 parameters 里的摘要。\n\n新增功能（可选）：\n• apply_normalizer：LoRA Random Selector ED 自带与 XY Sweep 相同的开关（true 时参数栏变黄）；\n  开启后在随机覆盖之后再次套用工作流 Normalizer 映射（直接 Power Loader → Selector 也可独立归一化）。\n• Save Image 🔔ED：output_folder 与 filename_prefix 分离（均支持 %date:...% 占位符）；\n  自动从 prompt 图提取提示词/Steps/CFG/Sampler/Scheduler/Seed/模型并写 A1111 parameters（含 Model hash、Lora hashes、Hashes）供 Civitai 自动识别。\n• 打开图片回顾：Load Image with LoRA Info 💬ED（IMAGE/MASK/INFO/SEED/SELECTED_LORAS/ALL_LORAS）；\n  或扩展后的 Load Image 💬ED 同款附加输出。"
    ]
   }
  ],

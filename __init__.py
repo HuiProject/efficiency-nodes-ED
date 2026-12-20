@@ -30,6 +30,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "Power Lora Loader 💬ED (LORA_STACK)": "Power Lora Loader ED (LORA_STACK)",
     "LoRA Weight Normalizer 💬ED": "LoRA Weight Normalizer ED",
     "LoRA Random Selector 💬ED": "LoRA Random Selector ED",
+    "Load Image with LoRA Info 💬ED": "Load Image with LoRA Info ED",
     "XY Plot": "XY Plot (ED)",
     "Krea2NormalizedAttentionGuidance 💬ED": "Krea2 Normalized Attention Guidance ED",
 }

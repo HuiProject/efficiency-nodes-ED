@@ -129,6 +129,14 @@ try:
         read_metadata_from_info as read_lora_metadata_from_info,
         resolve_image_metadata as resolve_lora_image_metadata,
         format_lora_lines as format_lora_metadata_lines,
+        format_strength as format_lora_strength,
+        pipe_lora_rows as extract_pipe_lora_rows,
+        prompt_lora_rows as extract_prompt_lora_rows,
+        expand_date_tokens as expand_ed_date_tokens,
+    )
+    from .ed_civitai_metadata import (
+        extract_generation_info as extract_civitai_generation_info,
+        build_civitai_parameters,
     )
 except ImportError:
     from ed_lora_metadata import (
@@ -137,6 +145,14 @@ except ImportError:
         read_metadata_from_info as read_lora_metadata_from_info,
         resolve_image_metadata as resolve_lora_image_metadata,
         format_lora_lines as format_lora_metadata_lines,
+        format_strength as format_lora_strength,
+        pipe_lora_rows as extract_pipe_lora_rows,
+        prompt_lora_rows as extract_prompt_lora_rows,
+        expand_date_tokens as expand_ed_date_tokens,
+    )
+    from ed_civitai_metadata import (
+        extract_generation_info as extract_civitai_generation_info,
+        build_civitai_parameters,
     )
 
 sys.path.remove(comfy_dir)
@@ -1484,6 +1500,56 @@ class LoadImage_ED(nodes.LoadImage):
 
 
 # Save Image ED
+class LoadImageInfo_ED(nodes.LoadImage):
+    """Standalone image import node that also reads saved LoRA/generation metadata."""
+
+    @classmethod
+    def INPUT_TYPES(s):
+        input_dir = folder_paths.get_input_directory()
+        files = [f for f in os.listdir(input_dir) if os.path.isfile(os.path.join(input_dir, f))]
+        files = folder_paths.filter_files_content_types(files, ["image"])
+        return {"required": {
+            "image": (sorted(files), {"image_upload": True}),
+        }}
+
+    CATEGORY = "Efficiency Nodes/Image"
+    RETURN_TYPES = ("IMAGE", "MASK", "STRING", "INT", "STRING", "STRING")
+    RETURN_NAMES = ("IMAGE", "MASK", "INFO", "SEED", "SELECTED_LORAS", "ALL_LORAS")
+    FUNCTION = "load_image_info"
+    DESCRIPTION = (
+        "打开/上传图片并读取图像信息（元数据）：输出 IMAGE、MASK、INFO（完整报告或自动汇总）、"
+        "SEED（本次实际 seed，INT，未知为 -1）、SELECTED_LORAS（被随机选中的 LoRA 与强度，"
+        "name: strength 每行一条）、ALL_LORAS（全部 LoRA 与强度）。优先读取 Save Image 🔔ED "
+        "写入的 ed_seed / ed_selected_loras / ed_all_loras / ed_lora_info；缺失时回退解析 "
+        "A1111 parameters 的 Seed、<lora:...> 标签与 Lora hashes，Selector INFO 的 Selected 段，"
+        "以及图片内嵌 API prompt 的 LoRA 行（仅源强度）。"
+    )
+
+    def load_image_info(self, image):
+        output_image, output_mask = nodes.LoadImage().load_image(image)
+        image_path = folder_paths.get_annotated_filepath(image)
+        info = {}
+        try:
+            with Image.open(image_path) as img:
+                info = dict(getattr(img, "info", {}) or {})
+        except Exception as error:
+            print(f"[ED-META] Load Image with LoRA Info could not read {image_path}: {error}")
+        meta = resolve_lora_image_metadata(info)
+        print(
+            f"[ED-META] Load Image with LoRA Info: seed={meta.get('seed')} "
+            f"selected={len([x for x in str(meta.get('selected_loras') or '').splitlines() if x.strip()])} "
+            f"all={len([x for x in str(meta.get('all_loras') or '').splitlines() if x.strip()])}"
+        )
+        return (
+            output_image,
+            output_mask,
+            str(meta.get("lora_info") or ""),
+            int(meta.get("seed", -1)),
+            str(meta.get("selected_loras") or ""),
+            str(meta.get("all_loras") or ""),
+        )
+
+
 class SaveImage_ED(nodes.SaveImage):
     @classmethod
     def INPUT_TYPES(s):
@@ -1491,19 +1557,33 @@ class SaveImage_ED(nodes.SaveImage):
                     "optional": {
                         "context_opt": ("RGTHREE_CONTEXT",),
                         "image_opt": ("IMAGE",),
-                        "filename_prefix": ("STRING", {"default": "%date:yyyy-MM-dd%/%date:MM-dd%"}),
+                        "filename_prefix": ("STRING", {
+                            "default": "ComfyUI",
+                            "tooltip": "文件名前缀（只填文件名部分；支持 %date:yyyy-MM-dd% 等占位符）。"
+                                       "旧版把目录也写在这里的存档（如 %date:yyyy-MM-dd%/%date:MM-dd%）"
+                                       "在 output_folder 留空时会自动拆分为目录 + 文件名。",
+                        }),
                         "used_seed": ("INT", {
                             "default": -1, "min": -1, "max": 0xffffffffffffffff, "step": 1,
-                            "tooltip": "写入图像元数据的实际 seed（-1 = 不写入）。"
-                                       "建议连接 LoRA Random Selector ED 的 SEED (INT) 输出。"
-                                       "命名为 used_seed 以避免 ComfyUI 自动追加 control_after_generate 控件。",
+                            "tooltip": "ED 元数据 seed（ed_seed，-1 = 不写入）。建议连接 LoRA Random Selector ED 的 SEED。"
+                                       "A1111/Civitai 的 Seed 优先自动取工作流采样器 seed；无采样器时回退到本值。",
+                        }),
+                        "output_folder": ("STRING", {
+                            "default": "",
+                            "tooltip": "保存子文件夹（位于 ComfyUI output 目录下；留空 = 根目录；支持 %date:yyyy-MM-dd% 等占位符）。",
                         }),
                         "lora_pipe": ("ED_LORA_PIPE",),
                         "selected_loras": ("STRING", {"default": "", "forceInput": True,
-                            "tooltip": "被随机选中的 LoRA 与强度（name: strength 每行一条）。"
-                                       "建议连接 LoRA Random Selector ED 的 SELECTED 输出；写入 ed_selected_loras。"}),
+                            "tooltip": "被随机选中的 LoRA 与强度（name: strength 每行一条），写 ed_selected_loras。"
+                                       "建议连接 LoRA Random Selector ED 的 SELECTED 输出。"}),
                         "info": ("STRING", {"default": "", "forceInput": True,
-                            "tooltip": "完整 INFO 文本（如 Selector / Normalizer 的 INFO），写入 ed_lora_info。"}),
+                            "tooltip": "完整 INFO 文本（Selector / Normalizer），写 ed_lora_info。"}),
+                        "positive_prompt": ("STRING", {"default": "", "forceInput": True,
+                            "tooltip": "可选覆盖：写入 Civitai/A1111 parameters 的正向提示词；不接时自动从 prompt 图解析。"}),
+                        "negative_prompt": ("STRING", {"default": "", "forceInput": True,
+                            "tooltip": "可选覆盖：反向提示词；不接时自动从 prompt 图解析。"}),
+                        "model_name": ("STRING", {"default": "", "forceInput": True,
+                            "tooltip": "可选覆盖：模型文件名（Civitai Model / Model hash / 资源识别用）；不接时自动从加载器解析。"}),
                     },
                 "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
                 }
@@ -1513,15 +1593,37 @@ class SaveImage_ED(nodes.SaveImage):
     OUTPUT_NODE = True
     CATEGORY = "Efficiency Nodes/Image"
     DESCRIPTION = (
-        "保存图像到输出目录（支持 RGTHREE_CONTEXT 或 IMAGE 输入）。"
-        "可选元数据输入会写入 PNG 文本块：ed_seed / ed_selected_loras / ed_all_loras / "
-        "ed_lora_info，并生成 A1111 兼容的 parameters 摘要（种子、选中 LoRA 与强度、"
-        "管道内全部 LoRA 与强度）；可用 Load Image 💬ED 读回 SEED / SELECTED_LORAS / "
-        "ALL_LORAS / LORA_INFO。未接任何元数据输入时行为与旧版一致（仅 prompt/workflow）。"
+        "保存图像到输出目录（RGTHREE_CONTEXT 或 IMAGE 输入）。output_folder 与 filename_prefix 分离；"
+        "可选元数据输入写入 PNG 文本块 ed_seed / ed_selected_loras / ed_all_loras / ed_lora_info。"
+        "同时自动从执行中的 prompt 图提取提示词、Steps、CFG、Sampler、Scheduler、Seed、模型与 LoRA 行，"
+        "生成 Civitai 可自动识别的 A1111 parameters（含 Model hash、Lora hashes、Hashes），"
+        "可选 positive_prompt / negative_prompt / model_name 覆盖自动解析结果。"
     )
 
+    @staticmethod
+    def resolve_output_target(filename_prefix, output_folder):
+        """Return ``(folder, filename)`` separated, expanding ``%date:...%`` tokens.
+
+        Legacy values with ``/`` in ``filename_prefix`` and empty ``output_folder``
+        are split into folder + filename so old saved workflows keep the same path.
+        When ``output_folder`` is set, directory parts inside ``filename_prefix``
+        are dropped (filename stays a plain name).
+        """
+        folder = str(output_folder or "").strip().replace("\\", "/").strip("/")
+        name = str(filename_prefix or "ComfyUI").strip().replace("\\", "/")
+        if not folder and "/" in name:
+            folder, name = name.rsplit("/", 1)
+        elif "/" in name:
+            name = name.rsplit("/", 1)[-1]
+        if not name:
+            name = "ComfyUI"
+        folder = expand_ed_date_tokens(folder)
+        name = expand_ed_date_tokens(name)
+        return folder.strip("/"), name.strip("/")
+
     def save_images(self, context_opt=None, image_opt=None, filename_prefix="ComfyUI",
-                    used_seed=-1, lora_pipe=None, selected_loras=None, info=None,
+                    used_seed=-1, output_folder="", lora_pipe=None, selected_loras=None,
+                    info=None, positive_prompt=None, negative_prompt=None, model_name=None,
                     prompt=None, extra_pnginfo=None, unique_id=None):
         images = None
 
@@ -1535,24 +1637,78 @@ class SaveImage_ED(nodes.SaveImage):
 
         PromptServer.instance.send_sync("ed-node-feedback", {"node_id": unique_id, "widget_name": "play_sound", "type": "sound", "data": "play_sound"})
 
-        filename_prefix += self.prefix_append
         height = int(images[0].shape[0])
         width = int(images[0].shape[1])
+        folder, filename_prefix = self.resolve_output_target(filename_prefix, output_folder)
+        combined_prefix = f"{folder}/{filename_prefix}" if folder else filename_prefix
         full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(
-            filename_prefix, self.output_dir, width, height
+            combined_prefix, self.output_dir, width, height
         )
+
+        # LoRA rows: prefer the connected effective pipe; None lets extraction
+        # pick only the Power Loader chain feeding the saved image.
+        if lora_pipe is not None:
+            pipe_rows = extract_pipe_lora_rows(lora_pipe)
+        else:
+            pipe_rows = None
+
+        # Auto extract sampler / prompt / model info for Civitai A1111 parameters.
+        overrides = {
+            "positive": positive_prompt,
+            "negative": negative_prompt,
+            "model_name": model_name,
+        }
+        generation = extract_civitai_generation_info(
+            prompt, extra_pnginfo, save_node_id=unique_id,
+            lora_rows=pipe_rows, overrides=overrides,
+        )
+        lora_rows = list(generation.get("lora_rows") or [])
+        all_loras_text = "\n".join(format_lora_metadata_lines(lora_rows)) if lora_rows else ""
+        civitai_has_info = bool(
+            generation.get("found_sampler")
+            or generation.get("positive")
+            or generation.get("negative")
+            or generation.get("model_name")
+            or generation.get("steps") is not None
+            or generation.get("cfg") is not None
+            or generation.get("seed") is not None
+        )
+        ed_has_input = bool(
+            (used_seed is not None and int(used_seed) >= 0)
+            or (selected_loras or "").strip()
+            or (info or "").strip()
+            or lora_pipe is not None
+        )
+        parameters_text = None
+        if civitai_has_info or ed_has_input:
+            parameters_text = build_civitai_parameters(
+                generation, width, height, fallback_seed=used_seed
+            )
+            print(
+                f"[ED-CIVITAI] seed={generation.get('seed')} steps={generation.get('steps')} "
+                f"cfg={generation.get('cfg')} sampler={generation.get('sampler')} "
+                f"scheduler={generation.get('scheduler')} model={generation.get('model_name')} "
+                f"loras={len(lora_rows)} found_sampler={generation.get('found_sampler')}"
+            )
+
         extra_chunks, has_metadata = build_lora_metadata(
             seed=used_seed,
             selected_loras=selected_loras or "",
             lora_pipe=lora_pipe,
+            all_loras_text=all_loras_text,
             info=info or "",
             width=width,
             height=height,
+            parameters_text=parameters_text,
         )
         if has_metadata:
             print(
                 "[ED-META] Save Image metadata chunks: "
                 + ", ".join(sorted(extra_chunks.keys()))
+            )
+            print(
+                f"[ED-META] Save Image path folder='{folder}' filename_prefix='{filename_prefix}' "
+                f"subfolder='{subfolder}'"
             )
         results = list()
         for batch_number, image in enumerate(images):
@@ -4302,6 +4458,15 @@ class LoRARandomSelectorED:
         return {
             "required": {
                 "lora_pipe": ("ED_LORA_PIPE",),
+                "apply_normalizer": ("BOOLEAN", {
+                    "default": False,
+                    "tooltip": "与 XY Input: LoRA Sweep 的 apply_normalizer 同语义：默认 false 保持当前行为"
+                               "（随机覆盖选中行强度，其余行保留管道基线；若上游是 Normalizer，其归一化已生效）。"
+                               "true 时（参数栏高亮黄色）在随机覆盖之后再次套用工作流中 LoRA Weight Normalizer ED 的设置："
+                               "排除行按源强度 × 行倍率（若输入管道已由 Normalizer 输出则倍率视为已应用，不再重复乘），"
+                               "Normalize 行按 target_weight / min_strength_map / rounding 重新映射；"
+                               "也可直接从 Power Loader 接 Selector，由本节点独立完成归一化。",
+                }),
                 "use_normalizer_excludes": ("BOOLEAN", {
                     "default": DEFAULT_USE_NORMALIZER_EXCLUDES,
                     "tooltip": "是否识别 LoRA Weight Normalizer ED 的启用排除行："
@@ -4352,6 +4517,8 @@ class LoRARandomSelectorED:
         "线性接在 LoRA Weight Normalizer ED 之后时（Normalizer → Selector），"
         "自动读取其 LORA_PIPE 锁定信息：排除行不参与随机并保留归一化后的固定强度，"
         "其他行保留管道强度作为基线；use_normalizer_excludes 关闭时全部启用行可随机。"
+        "apply_normalizer=True 时（同 XY Sweep 开关）在随机覆盖后再次应用 LoRA Weight Normalizer ED 的"
+        "归一化 / 最低值映射 / 排除倍率 / 舍入规则（输入管道已归一化时不再重复乘排除倍率）。"
         "输出已应用随机 LoRA 的 MODEL、新 LORA_PIPE、INFO、本次实际使用的 SEED (INT) "
         "与抽中行强度列表 SELECTED (STRING，name: strength 每行一条)。"
     )
@@ -4474,7 +4641,8 @@ class LoRARandomSelectorED:
             return siblings[-1], "sibling"
         return None, None
 
-    def select_random(self, lora_pipe, use_normalizer_excludes=DEFAULT_USE_NORMALIZER_EXCLUDES,
+    def select_random(self, lora_pipe, apply_normalizer=False,
+                      use_normalizer_excludes=DEFAULT_USE_NORMALIZER_EXCLUDES,
                       remove_unselected_loras=False,
                       lora_count=1, rounding=DEFAULT_RANDOM_ROUNDING, random_seed=0,
                       prompt=None, my_unique_id=None, **kwargs):
@@ -4497,6 +4665,7 @@ class LoRARandomSelectorED:
             lora_count, kwargs, max_rows=self.MAX_RANDOM_LORAS
         )
 
+        apply_norm = bool(apply_normalizer)
         excluded_keys = []
         excluded_multipliers = {}
         excluded_rounding = "关闭"
@@ -4508,13 +4677,17 @@ class LoRARandomSelectorED:
         baseline_strengths = {}
         baseline_source = "Power Loader ED (source strengths)"
         preserve_fixed_source = False
+        norm_cfg = None
+        norm_multipliers = {}
+        norm_unknown_excludes = []
 
         # 1) 线性推荐接线：上游 LoRA Weight Normalizer ED 的 LORA_PIPE 附带 ed_locks
-        #    锁定元数据（已归一化/已应用排除倍率）。Selector 只需以管道现有强度为基线：
-        #    - 排除行不参与随机（use_normalizer_excludes=true 时）并固定保留（applied=管道强度）；
-        #    - 其余行保留管道强度，被抽中的行覆盖为随机强度。
+        #    锁定元数据（已归一化/已应用排除倍率）。
         pipe_locks = getattr(pipe, "ed_locks", None)
         pipe_locks_valid = isinstance(pipe_locks, dict) and str(pipe_locks.get("mode", "")) in ("normalize", "blend")
+
+        connected_id = None
+        cfg = None
         if pipe_locks_valid:
             normalizer_pipe_lock = True
             locked_keys = [str(key) for key in (pipe_locks.get("excluded_keys") or [])]
@@ -4545,10 +4718,8 @@ class LoRARandomSelectorED:
                     "[ED-CORE] LoRA Random Selector normalizer_excludes=False "
                     f"pipe_lock=True (all pipe rows eligible); baseline={baseline_source}"
                 )
-
-        # 2) 旧接线兜底（Power Loader → Selector 且 Normalizer 在旁路/下游/上游但管道无锁信息）：
-        #    通过执行 prompt 识别相关的 Normalizer 配置。
         else:
+            # 2) 旧接线兜底：Power Loader → Selector 且 Normalizer 在旁路/下游/上游但管道无锁信息。
             connected_id, normalizer_relation = self._find_connected_normalizer(
                 prompt, my_unique_id
             )
@@ -4561,6 +4732,65 @@ class LoRARandomSelectorED:
             else:
                 cfg = None
 
+        # apply_normalizer=True：读取工作流 Normalizer 配置（与 XY Sweep 相同方式，
+        # 支持 Normalizer 与 Selector 同源 / 任一顺序，或仅作为配置节点留在图中）。
+        if apply_norm:
+            if cfg is None and prompt is not None:
+                if normalizer_source:
+                    cfg = extract_normalizer_config(prompt, source_node=normalizer_source)
+                if cfg is None:
+                    cfg = extract_normalizer_config(prompt)
+            if cfg is not None:
+                bound = bind_normalizer_config(
+                    cfg,
+                    stack=pipe.stack,
+                    available_loras=getattr(pipe, "available_loras", []),
+                )
+                norm_cfg = dict(bound)
+                norm_source = bound.get("source_node")
+                norm_unknown_excludes = list(bound.get("unknown_exclude_rows") or [])
+                excluded_keys = list(bound.get("excluded_keys") or [])
+                normalizer_excluded_names = list(bound.get("excluded_names") or [])
+                if not normalizer_source:
+                    normalizer_source = norm_source
+                # 若输入管道已由 Normalizer 输出（锁元数据/已归一化），排除倍率已经应用过，
+                # 这里再映射时倍率按 1.0 避免重复相乘。
+                if pipe_locks_valid:
+                    norm_multipliers = {str(key): 1.0 for key in excluded_keys}
+                else:
+                    norm_multipliers = dict(bound.get("excluded_multipliers") or {})
+                norm_cfg["excluded_multipliers"] = dict(norm_multipliers)
+                baseline_strengths = {
+                    normalize_name(name): float(strength)
+                    for name, strength, _clip in pipe.stack
+                }
+                baseline_source = (
+                    f"LoRA Weight Normalizer #{norm_source} "
+                    "(apply_normalizer=True; pre-normalization pipe strengths)"
+                )
+                print(
+                    f"[ED-CORE] LoRA Random Selector apply_normalizer=True source=#{norm_source} "
+                    f"mode={bound.get('mode')} min_map={float(bound.get('min_strength_map', 0.0)):.2f} "
+                    f"target={float(bound.get('target_weight', 1.0)):.2f} "
+                    f"rounding_norm={bound.get('rounding_normalize')} "
+                    f"rounding_excl={bound.get('rounding_exclude')} "
+                    f"excluded={bound.get('excluded_names')} "
+                    f"multipliers={norm_multipliers} pipe_lock={pipe_locks_valid}"
+                )
+                if norm_unknown_excludes:
+                    print(
+                        "[ED-CORE] LoRA Random Selector apply_normalizer unknown exclude rows ignored: "
+                        f"{norm_unknown_excludes}"
+                    )
+            else:
+                print(
+                    "[ED-CORE] LoRA Random Selector apply_normalizer=True but no LoRA Weight "
+                    "Normalizer ED node found in prompt; falling back to random-only behavior"
+                )
+                apply_norm = False
+
+        # 无锁路径且未启用 apply_normalizer：沿用旧接线基线逻辑。
+        if not pipe_locks_valid and not apply_norm:
             if cfg is None:
                 if use_normalizer_excludes:
                     print(
@@ -4580,8 +4810,6 @@ class LoRARandomSelectorED:
                 normalizer_source = bound.get("source_node")
 
                 if normalizer_relation == "upstream":
-                    # Normalizer 已在上游处理过管道（锁元数据丢失的兜底）：排除行只用于
-                    # 候选过滤/固定保留，基线与固定强度沿用管道现有值，不再乘倍率。
                     baseline_strengths = {
                         normalize_name(name): float(strength)
                         for name, strength, _clip in pipe.stack
@@ -4591,9 +4819,6 @@ class LoRARandomSelectorED:
                         "(upstream normalized pipe strengths)"
                     )
                 elif normalizer_relation == "downstream":
-                    # 旧接线：Selector 在下游 Normalizer 之前（如 Selector → Normalizer）。
-                    # 下游 Normalizer 会自行归一化并乘排除倍率，因此 Selector 保持 Power Loader
-                    # 源强度，输出管道中的固定排除行保留源强度（避免倍率重复应用）。
                     excluded_multipliers = dict(bound.get("excluded_multipliers") or {})
                     excluded_rounding = bound.get("rounding_exclude", "关闭")
                     baseline_strengths = {}
@@ -4671,6 +4896,43 @@ class LoRARandomSelectorED:
         plan["normalizer_excluded_names"] = list(normalizer_excluded_names)
         plan["normalizer_unknown_excludes"] = unknown_excludes
         plan["baseline_source"] = baseline_source
+        plan["apply_normalizer"] = bool(apply_norm)
+
+        # apply_normalizer=True：在随机覆盖后的栈上应用工作流 Normalizer 的映射。
+        normalizer_plan = None
+        pre_norm_stack = None
+        selected_final_map = {}
+        if apply_norm and norm_cfg is not None:
+            pre_norm_stack = [
+                (str(name), float(strength), 0.0)
+                for name, strength, _clip in plan.get("output_stack", [])
+            ]
+            normalizer_plan = build_normalizer_plan(
+                pre_norm_stack,
+                mode=norm_cfg.get("mode", "normalize"),
+                target_weight=norm_cfg.get("target_weight", 1.0),
+                excluded_keys=norm_cfg.get("excluded_keys", ()),
+                rounding_normalize=norm_cfg.get("rounding_normalize", "关闭"),
+                rounding_exclude=norm_cfg.get("rounding_exclude", "关闭"),
+                excluded_multipliers=norm_multipliers,
+                min_strength_map=norm_cfg.get("min_strength_map", 0.0),
+            )
+            plan["apply_normalizer_source"] = norm_cfg.get("source_node")
+            plan["apply_normalizer_mode"] = normalizer_plan["mode"]
+            plan["apply_normalizer_applied_total"] = normalizer_plan["applied_total"]
+            plan["apply_normalizer_excluded_final"] = normalizer_plan["excluded_final_total"]
+            if normalizer_plan["mode"] == "normalize":
+                selected_final_map = {
+                    normalize_name(item["name"]): float(item["applied"])
+                    for item in normalizer_plan.get("items", [])
+                }
+            print(
+                f"[ED-CORE] LoRA Random Selector apply_normalizer plan "
+                f"source=#{norm_cfg.get('source_node')} mode={normalizer_plan['mode']} "
+                f"factor={normalizer_plan['factor']:.4f} "
+                f"applied_total={normalizer_plan['applied_total']:.4f} "
+                f"excluded_final={normalizer_plan['excluded_final_total']:.4f}"
+            )
 
         print(
             f"[ED-CORE] LoRA Random Selector seed={plan['seed']} requested={count} "
@@ -4680,14 +4942,86 @@ class LoRARandomSelectorED:
             f"fixed_excluded={plan.get('fixed_count', 0)} "
             f"removed={plan.get('removed_count', 0)} "
             f"remove_unselected={bool(remove_unselected_loras)} "
+            f"apply_normalizer={bool(normalizer_plan is not None)} "
             f"baseline={baseline_source} "
             f"normalizer_excludes={bool(use_normalizer_excludes)} "
             f"pipe_lock={bool(normalizer_pipe_lock)} "
             f"rounding={plan['rounding']} pipe={pipe.fingerprint}"
         )
         report = format_random_report(plan)
+        if normalizer_plan is not None:
+            report += (
+                "\n\n--- apply_normalizer=True (LoRA Weight Normalizer mapping) ---\n"
+                + format_normalizer_report(
+                    normalizer_plan,
+                    norm_unknown_excludes if not pipe_locks_valid else unknown_excludes,
+                )
+            )
         print(report)
 
+        if normalizer_plan is not None:
+            mode = normalizer_plan["mode"]
+            final_stack = normalizer_pipe_stack(normalizer_plan, pre_norm_stack)
+            model_out = base_model
+            applied_rows = []
+            if mode == "normalize":
+                for name, strength, _clip in final_stack:
+                    strength = float(strength)
+                    if strength == 0.0:
+                        print(f"  [ED-RAND] skip zero-strength row: {name}")
+                        continue
+                    model_out = self._apply_one(model_out, name, strength)
+                    applied_rows.append((name, strength))
+            else:
+                for item in normalizer_plan.get("items", []):
+                    if not item.get("excluded"):
+                        continue
+                    strength = float(item.get("applied", 0.0))
+                    if strength == 0.0:
+                        print(f"  [ED-RAND] skip zero-strength excluded row: {item['name']}")
+                        continue
+                    model_out = self._apply_one(model_out, item["name"], strength)
+                    applied_rows.append((item["name"], strength))
+                if normalizer_plan.get("blend_rows"):
+                    merged = LoRAWeightNormalizerED._blend_loras(normalizer_plan["blend_rows"])
+                    if merged:
+                        model_out, _ = comfy.sd.load_lora_for_models(
+                            model_out, None, merged,
+                            normalizer_plan["applied_target_weight"], 0.0,
+                        )
+                        applied_rows.append(("<blend>", float(normalizer_plan["applied_target_weight"])))
+            new_stack = [
+                (str(name), float(strength), 0.0)
+                for name, strength, _clip in final_stack
+            ]
+            new_pipe = EDLoraPipe(
+                pipe.base_model, pipe.base_clip, model_out, pipe.base_clip, new_stack,
+                available_loras=getattr(pipe, "available_loras", []),
+            )
+            new_pipe.ed_locks = normalizer_pipe_locks(
+                normalizer_plan, source_node=norm_cfg.get("source_node")
+            )
+            if mode == "normalize" and selected_final_map:
+                selected_lines = []
+                for item in plan.get("selected", []):
+                    key = normalize_name(item["name"])
+                    if key in selected_final_map:
+                        selected_lines.extend(
+                            format_lora_metadata_lines([(item["name"], selected_final_map[key])])
+                        )
+                selected_text = "\n".join(selected_lines)
+            else:
+                selected_text = format_random_selected_loras(plan)
+            print(
+                f"[ED-CORE] LoRA Random Selector applied seed={plan['seed']} "
+                f"apply_normalizer=True mode={mode} "
+                f"applied_rows={[(name, round(strength, 4)) for name, strength in applied_rows]} "
+                f"selected_final={selected_text!r} kept_stack={len(new_stack)} "
+                f"pipe_fingerprint={new_pipe.fingerprint}"
+            )
+            return (model_out, new_pipe, report, int(plan["seed"]), selected_text)
+
+        # 未启用 apply_normalizer：沿用原有应用逻辑。
         model_out = base_model
         for name, strength, _clip in plan.get("apply_rows", []):
             strength = float(strength)
@@ -4696,8 +5030,6 @@ class LoRARandomSelectorED:
                 continue
             model_out = self._apply_one(model_out, name, strength)
 
-        # 新管道：默认保留全部行（选中行随机强度 + 其他行基线强度）；删除模式仅保留
-        # 选中行 + 固定排除行。CLIP 未改动故 clip=0。
         new_stack = [
             (str(name), float(strength), 0.0)
             for name, strength, _clip in plan.get("output_stack", [])
@@ -4707,7 +5039,6 @@ class LoRARandomSelectorED:
             available_loras=getattr(pipe, "available_loras", []),
         )
         if pipe_locks_valid:
-            # 把上游 Normalizer 的锁定信息继续传给下游节点/元数据读取。
             new_pipe.ed_locks = {
                 "source_node": pipe_locks.get("source_node"),
                 "mode": pipe_locks.get("mode"),
@@ -4737,6 +5068,7 @@ NODE_CLASS_MAPPINGS = {
     "KSampler (Efficient) 💬ED": KSampler_ED,
     "KSampler Text 💬ED": KSamplerTEXT_ED,    
     "Load Image 💬ED": LoadImage_ED,
+    "Load Image with LoRA Info 💬ED": LoadImageInfo_ED,
     "Save Image 🔔ED": SaveImage_ED,
     "Refiner Script 💬ED": Refiner_Script_ED,
     "Embedding Stacker 💬ED": Embedding_Stacker_ED,

@@ -77,6 +77,7 @@ Power Loader 原始强度。
 | 参数 | 类型 / 选项 | 说明 |
 |---|---|---|
 | `lora_pipe` | `ED_LORA_PIPE` | 上游管道：推荐接 `LoRA Weight Normalizer ED.LORA_PIPE`；或直接接 `Power Lora Loader ED.LORA_PIPE`。`base_model` 由管道携带（Power Loader 必须连接 `model`）。 |
+| `apply_normalizer` | `BOOLEAN`，默认 `false`（参数栏变黄表示 `true`） | **与 `XY Input: LoRA Sweep / LoRA Plot` 同语义**：`false` 保持当前行为（随机覆盖选中行强度，其余行保留管道基线；上游 Normalizer 的归一化已生效）。`true` 时在随机覆盖之后再次应用工作流中 `LoRA Weight Normalizer ED` 的配置：排除行按 `源强度 × 行倍率`（若输入管道已由 Normalizer 输出、带 `ed_locks` 则倍率视为已应用，按 1.0 不重复乘），Normalize 行按 `target_weight` / `min_strength_map` / `rounding_normalize`、排除行按 `rounding_exclude` 重新映射；可直接 `Power Lora Loader → Selector` 由本节点独立完成归一化。找不到 Normalizer 配置时打印警告并回退为随机-only。 |
 | `use_normalizer_excludes` | `BOOLEAN`，默认 `true` | 是否把上游 Normalizer 锁定的排除行从随机候选池中排除。开启时排除行不参与随机并固定保留；关闭时所有行都可抽取。旧接线经 prompt 回退识别 Normalizer 时含义相同。 |
 | `remove_unselected_loras` | `BOOLEAN`，默认 `false` | `false`：保留所有未抽中行。`true`：删除未抽中行，只保留随机抽中的行 + 上游 Normalizer 启用的固定排除行（`exclude_lora_N_toggle` 关闭的行不算排除，未抽中会被删除；无排除行时只保留抽中行）。 |
 | `lora_count` | `INT`，默认 `1`，范围 `0–50` | 随机覆盖强度的 LoRA 数量；候选不足时覆盖全部候选并给出 warning；`0` 表示不覆盖任何强度。 |
@@ -104,7 +105,18 @@ Power Loader 原始强度。
 | `LORA_PIPE` | `ED_LORA_PIPE` | 新管道：`base_model`/`base_clip` 保留原值；`stack` 按原顺序包含保留行的最终强度（抽中行=随机值，其他行=基线，clip=0）；`remove_unselected_loras=true` 时只含抽中行 + 固定排除行。若输入管道带 `ed_locks`，会继续携带。可接 `Context Big.lora_pipe`、`Save Image 🔔ED.lora_pipe` 或 `XY Input: LoRA Sweep 💬ED`。 |
 | `INFO` | `STRING` | 报告：`Seed`（fixed/fresh）、`Strength Rounding`、`Baseline Strength Source (other LoRAs)`、`Normalizer Exclude Filter` / `Normalizer Exclude Source`、候选与过滤后数量、`Selected (strength overridden by random)`、`Preserved Other LoRAs`、`Fixed Excluded LoRAs`、`Removed LoRAs`（删除模式）与 warning。 |
 | `SEED` | `INT` | 本次运行实际使用的 seed（`random_seed=0` 时就是运行时随机得到的整数；填回 `random_seed` 可复现）。可直接接 **Save Image 🔔ED.used_seed**、`ShowText` 或文件名拼接。 |
-| `SELECTED` | `STRING` | 抽中的 LoRA 与最终随机强度，`name: strength` 每行一条（按 `rounding` 小数位）；无抽中时为空字符串。可直接接 **Save Image 🔔ED.selected_loras**。 |
+| `SELECTED` | `STRING` | 抽中的 LoRA 与强度，`name: strength` 每行一条；无抽中时为空字符串。`apply_normalizer=false` 时为随机采样后按 `rounding` 舍入的强度；`apply_normalizer=true`（normalize 模式）时为经过 Normalizer 映射后的**最终应用强度**（与 `MODEL` 一致）；blend 模式仍显示采样值。可直接接 **Save Image 🔔ED.selected_loras**。 |
+
+## apply_normalizer（与 XY Sweep 同语义）
+
+- 参数位置在 `lora_pipe` 后；`true` 时参数栏高亮黄色（与 `XY Input: LoRA Sweep / LoRA Plot` 的 `apply_normalizer` 相同绘制）。
+- **直接接 Power Loader**（`Power Lora Loader → Selector`）：Selector 从执行 prompt 读取工作流中 `LoRA Weight Normalizer ED` 的 `mode / target_weight / min_strength_map / rounding_normalize / rounding_exclude / 排除行(含倍率)`，按 XY Sweep 的方式对随机覆盖后的栈生成并应用 Normalizer 计划：
+  - 排除行（`use_normalizer_excludes=true` 时不参与随机）最终 = 源强度 × 行倍率（含 `rounding_exclude` 舍入）；
+  - 参与归一化的行（含被随机抽中的行）按 `min_strength_map`（优先）或 `target_weight` 缩放并舍入；
+  - 输出 `MODEL` / `LORA_PIPE` 为该计划的结果，`LORA_PIPE.ed_locks` 记录新的排除锁定；`SELECTED` 显示最终应用强度；INFO 末尾追加 `--- apply_normalizer=True (LoRA Weight Normalizer mapping) ---` 与完整 Normalizer 报告。
+- **线性 Normalizer 上游**（`Normalizer → Selector`，输入管道带 `ed_locks`）：随机覆盖后再次按 Normalizer 配置映射——被锁定的排除行**不再乘倍率**（保持在管道中已应用的强度），参与行在随机覆盖后的新强度上重新归一化 / 最低值映射；`blend` 模式同样按排除行 + 合并体的规则处理（参与行合并为一个 LoRA 以 `applied_target_weight` 应用，`LORA_PIPE` 仅保留固定排除行）。
+- `use_normalizer_excludes` 与 `apply_normalizer` 相互独立：前者控制随机候选池是否排除 Normalizer 排除行，后者控制随机后是否套用 Normalizer 映射。
+- 未找到 Normalizer 配置（prompt 中没有 `LoRA Weight Normalizer 💬ED`）：警告 `apply_normalizer=True but no LoRA Weight Normalizer ED node found in prompt; falling back to random-only behavior`，行为等同 `false`。
 
 ## 随机与基线语义
 
@@ -154,6 +166,19 @@ Fixed Excluded LoRAs (kept, not randomized): 1
 
 （示例数值：Normalizer `target_weight=3.0` 时 0.8→1.2、0.4→0.6、0.2→0.3；抽中的 `cinevivid` 原 0.4 被覆盖为随机值，
 `3dcharacter` 原 0.2 被覆盖为 0.41；被锁定的 4step 固定 1.0 不参与随机。实际抽中行按 seed 变化。）
+
+启用 `apply_normalizer=true` 时，INFO 末尾会追加类似下面的映射段（直接接 Power Loader + `target_weight=5.0`、排除 figz 倍率 0.5 的示例）：
+
+```text
+--- apply_normalizer=True (LoRA Weight Normalizer mapping) ---
+=== NORMALIZE MODE ===
+Target Total Weight: 5.00
+Normalization Factor: 7.1429
+Applied LoRAs:
+  [excluded] Moss\figz_style-Moss.safetensors: 0.800 x 0.50 -> 0.400
+  Moss\cinevivid_mossV1.safetensors: 0.300 -> 2.143
+  Moss\realistic_v1.safetensors: 0.400 -> 2.857
+```
 
 ## 与 Save Image / Load Image 元数据配合
 

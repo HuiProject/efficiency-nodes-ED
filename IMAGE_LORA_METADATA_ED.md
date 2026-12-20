@@ -1,76 +1,102 @@
-# 图像 LoRA 元数据：Save Image 🔔ED / Load Image 💬ED
+# 图像 LoRA 元数据与 Civitai 自动识别
 
-生成图片时把「实际 seed、抽中的 LoRA 及强度、全部 LoRA 及强度、INFO 文本」写入 PNG 元数据；
-之后用 **Load Image 💬ED（打开/上传图片）** 即可直接读回并显示。其它保存节点若只写了 A1111
-`parameters` 或内嵌 API `prompt`，打开图片节点也有尽力回退解析。
+生成图片时把「实际 seed、抽中的 LoRA 及强度、全部 LoRA 及强度、INFO 文本」写入 PNG 元数据，
+并按 Civitai 上传解析器可识别的 A1111 `parameters` 格式自动写出提示词、Steps、CFG、Sampler、
+Scheduler、Seed、模型与 LoRA 哈希（AutoV2），因此 **Civitai Gallery → Add Post 拖图即可自动识别**，
+无需手动填写 LoRA。之后用新的 **`Load Image with LoRA Info 💬ED`**（或扩展后的 `Load Image 💬ED`）
+即可直接打开图片读取并回显信息。
 
-## 1. 保存：Save Image 🔔ED（新增可选输入）
+## 1. Save Image 🔔ED：保存路径分离
 
-原有 `context_opt` / `image_opt` / `filename_prefix` 保持不变。新增可选输入均可不接；
-**不接任何新输入时行为与旧版一致**（仅写 `prompt` / `workflow`，不写 `parameters` 与 `ed_*`）。
-
-| 输入 | 类型 | 写入内容 | 推荐接线 |
-|---|---|---|---|
-| `used_seed` | `INT`（默认 `-1` = 不写入） | `ed_seed` 与 `parameters` 的 `Seed:` | `LoRA Random Selector ED.SEED`（实际使用的随机 seed） |
-| `lora_pipe` | `ED_LORA_PIPE` | `ed_all_loras`（每行 `name: strength`） | `Selector.LORA_PIPE` 或 `Normalizer.LORA_PIPE`（最终有效栈） |
-| `selected_loras` | `STRING`（forceInput） | `ed_selected_loras` | `Selector.SELECTED` |
-| `info` | `STRING`（forceInput） | `ed_lora_info` | `Selector.INFO` / `Normalizer.INFO`（可拼接多条） |
-
-> 输入命名为 `used_seed`（不是 `seed`），避免 ComfyUI 自动追加 `control_after_generate` 控件导致序列化错位。
-
-写入的 PNG 文本块：
-
-| PNG 关键字 | 内容 |
-|---|---|
-| `ed_seed` | 实际 seed（纯数字文本，如 `364974507`） |
-| `ed_selected_loras` | 抽中行，如 `Moss\figz_style-Moss.safetensors: 0.24` |
-| `ed_all_loras` | 管道内全部行及最终强度（`name: strength` 每行一条） |
-| `ed_lora_info` | 传入的完整 INFO 文本（原样保存） |
-| `parameters` | A1111 风格摘要：`Selected LoRAs:` / `All LoRAs:` / `LoRA Info:` 正文 + 末行 `Steps: 0, Sampler: N/A, CFG scale: 1.0, Seed: <used_seed>, Size: WxH, Model: Efficiency Nodes ED, Version: ComfyUI`。通用图像信息查看器（如 Image Saver 的 `Load Image with Metadata`）可直接显示；也可被 A1111 解析器读取 `Seed` |
-| `prompt` / `workflow` | 原有 ComfyUI 元数据（保持不变） |
-
-## 2. 打开图片：Load Image 💬ED（新增输出）
-
-保留原有 `IMAGE`、`MASK`、`PROMPT_TEXT`（前 3 个输出槽位不变，旧连线不受影响），追加：
-
-| 输出 | 类型 | 说明与回退顺序 |
+| 输入 | 默认 | 说明 |
 |---|---|---|
-| `SEED` | `INT` | `ed_seed` → `parameters` 的 `Seed:` → 内嵌 API `prompt` 中采样器节点的 `seed` / `noise_seed`；都没有返回 `-1`。若 Selector 用 `random_seed=0`，只有保存时写了 `ed_seed` 才能准确还原（K 采样器的 seed 不是选择器的 seed）。 |
-| `SELECTED_LORAS` | `STRING` | `ed_selected_loras` → 从 `ed_lora_info` 里 Selector 报告的 `Selected (strength overridden by random):` 段解析 `name: strength`；没有则空字符串。 |
-| `ALL_LORAS` | `STRING` | `ed_all_loras` → 内嵌 API `prompt` 中的 LoRA 行（`Power Lora Loader` 的启用 `lora_N`、`LoraLoader`/`LoraLoaderModelOnly`、`LoRA Stacker`；**仅为源强度，不含运行时归一化/随机结果**）→ A1111 `parameters` 的 `<lora:name:weight>` 标签。 |
-| `INFO` | `STRING` | `ed_lora_info`（原样返回，可含 Selector / Normalizer 完整报告）；若缺失但有其它元数据，则自动汇总： |
+| `filename_prefix` | `ComfyUI` | **文件名部分**（不含目录；支持 `%date:yyyy-MM-dd%` 等占位符）。旧版把目录写在 `filename_prefix` 里（例如 `%date:yyyy-MM-dd%/%date:MM-dd%`）的存档，在 `output_folder` 留空时会自动拆分为「目录 + 文件名」，保持旧路径；`output_folder` 已填时会丢弃 `filename_prefix` 中的目录部分。 |
+| `used_seed` | `-1` | ED 元数据 seed（`ed_seed`，`-1` = 不写入）。建议连接 `LoRA Random Selector ED.SEED`。A1111/Civitai `Seed:` 优先自动取工作流采样器 seed；无采样器时回退到本值。 |
+| `output_folder` | 空 | **保存子文件夹**（位于 ComfyUI `output` 目录下；留空 = 根目录；支持 `%date:...%` 占位符与多级子目录，如 `MOSS/%date:yyyy-MM-dd%`）。 |
 
-`INFO` 自动汇总格式（无 `ed_lora_info` 时）：
+> 输入命名为 `used_seed` 而非 `seed`，避免 ComfyUI 自动追加 `control_after_generate`。
+> 新增 `output_folder` 作为第三个 widget 追加在旧控件之后，旧存档的 `filename_prefix` / `used_seed` 不会被错位。
+
+## 2. Save Image 🔔ED：ED 元数据输入（可选，不接也可用）
+
+| 输入 | 类型 | 写入 / 用途 | 推荐接线 |
+|---|---|---|---|
+| `used_seed` | `INT` | `ed_seed`；Civitai `Seed:` 兜底 | `LoRA Random Selector ED.SEED` |
+| `lora_pipe` | `ED_LORA_PIPE` | `ed_all_loras`（最终强度） + Civitai LoRA 列表/哈希（优先于 prompt 自动解析） | `Selector.LORA_PIPE` 或 `Normalizer.LORA_PIPE` |
+| `selected_loras` | `STRING` (forceInput) | `ed_selected_loras` | `Selector.SELECTED` |
+| `info` | `STRING` (forceInput) | `ed_lora_info` | `Selector.INFO` / `Normalizer.INFO` |
+| `positive_prompt` | `STRING` (forceInput) | 覆盖 Civitai positive prompt | 动态 LLM/通配符提示词的最终文本（可选） |
+| `negative_prompt` | `STRING` (forceInput) | 覆盖 Civitai negative prompt | 可选 |
+| `model_name` | `STRING` (forceInput) | 覆盖模型文件名（`Model` / `Model hash` / 资源匹配） | 可选 |
+
+不接 `lora_pipe` 时，LoRA 列表自动取自**实际通向保存图的 Power Lora Loader 链**（不会合并工作流中无关/已禁用分支里的其它 Loader），
+强度为 prompt 中的源强度；接 `lora_pipe` 时使用运行时最终强度（含归一化/随机结果）。
+
+## 3. Civitai 自动识别（A1111 `parameters`）
+
+保存时自动从执行 prompt 图提取：
+
+- **提示词**：positive / negative（沿 `Context Big` / `KSampler` / `CLIPTextEncode` / 开关 / 拼接节点解析；`ConditioningZeroOut` 视为空 negative）。
+  动态生成节点（LLM、通配符运行时输出）无法从图还原时，用 `positive_prompt` / `negative_prompt` 覆盖。
+- **采样参数**：`Steps`、`CFG scale`、采样器（按 Civitai/A1111 显示名映射，Karras/Exponential 后缀）、`Schedule type`、`Seed`、`Denoising strength`（≠1 时写入）。
+- **模型**：沿采样器上游找到 `CheckpointLoader` / `UNETLoader` 等的模型文件名；去掉扩展名写入 `Model:`，文件哈希写入 `Model hash:`。
+- **LoRA / 哈希**：模型与每个 LoRA 文件的 **AutoV2 哈希**（SHA-256 前 12 位十六进制大写）写入 `Lora hashes: "name: HASH, ..."` 与 `Hashes: {"model":"...","LORA:name":"..."}`。
+  哈希按 `路径+大小+mtime` 缓存到插件目录 `.ed_civitai_hash_cache.json`：首次保存某个文件会读一遍文件计算哈希（多个 LoRA 时可能有几秒到十几秒），以后瞬时完成。
+- 生成的 `parameters` 示例：
 
 ```text
-=== IMAGE LORA INFO ===
-Seed: 364974507
-Selected LoRAs: 2
-  Moss\figz_style-Moss.safetensors: 0.5
-  Moss\cinematic_fantasy_moss_v3.safetensors: 1.0
-All LoRAs: 6
-  Moss\moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors: 1
-  ...
+masterpiece, ...（真实正向提示词）
+Negative prompt: （真实反向提示词，可为空）
+Steps: 4, Sampler: Euler, Schedule type: simple, CFG scale: 1, Seed: 976642874912880, Size: 1024x1024, Model hash: 84E75E3E48B9, Model: moss_base_turbo_v1.1_int8_convrot, Lora hashes: "figz_style-Moss: 61E90B4277ED, ...", Version: ComfyUI, Hashes: {"model":"84E75E3E48B9","LORA:figz_style-Moss":"61E90B4277ED",...}
 ```
 
-## 3. 推荐接线
+只要保存图的上游存在采样器，即使不接任何 ED 元数据输入也会自动写出 `parameters`（Civitai 可识别 lora、提示词、cfg/steps/seed 等）；
+不接元数据时不会写 `ed_*` 私有块，但仍保留 `prompt` / `workflow`。把 PNG 拖到 Civitai 的 Gallery → Add Post 即可自动带入生成数据与资源链接。
+若不想上传旧图时泄露提示词，请使用其它不写 `parameters` 的保存方式或自行移除元数据后再上传。
+
+## 4. 打开图片读取信息
+
+### 新增：`Load Image with LoRA Info 💬ED`（独立图片导入节点）
+
+最简「打开/上传图片 + 读取」节点（只有 `image` 文件选择/上传一个输入）：
+
+| 输出 | 类型 | 内容与回退顺序 |
+|---|---|---|
+| `IMAGE` | `IMAGE` | 打开的图像（可直接继续处理/预览） |
+| `MASK` | `MASK` | 图像 alpha 通道（若有） |
+| `INFO` | `STRING` | `ed_lora_info` 原文；缺失时自动汇总为 `=== IMAGE LORA INFO ===`（Seed / Selected LoRAs / All LoRAs） |
+| `SEED` | `INT` | `ed_seed` → A1111 `parameters` 的 `Seed:` → 内嵌 prompt 采样器 seed；未知为 `-1`。注意：Selector `random_seed=0` 的选择器 seed 只在保存时接了 `Selector.SEED → Save.used_seed` 才会写入 `ed_seed`；否则读到的是采样器 seed。 |
+| `SELECTED_LORAS` | `STRING` | `ed_selected_loras` → 从 `ed_lora_info` 的 `Selected (strength overridden by random):` 段解析 `name: strength`；无则空 |
+| `ALL_LORAS` | `STRING` | `ed_all_loras` → 内嵌 API `prompt` 中相关 Power Loader / LoraLoader / LoRA Stacker 行（仅源强度）→ A1111 `parameters` 的 `<lora:...>` 标签 |
+
+### 原有 `Load Image 💬ED`（已扩展，旧槽位不变）
+
+原有 `IMAGE`、`MASK`、`PROMPT_TEXT` 不变，追加同样的 `SEED`、`SELECTED_LORAS`、`ALL_LORAS`、`INFO` 输出，逻辑与上面一致。
+
+## 5. 推荐接线
 
 ```text
 Power Lora Loader ED.LORA_PIPE → LoRA Weight Normalizer ED.lora_pipe
 LoRA Weight Normalizer ED.LORA_PIPE → LoRA Random Selector ED.lora_pipe
 LoRA Random Selector ED.MODEL → Context Big.model → KSampler → VAE Decode → Save Image 🔔ED.image_opt
 
-Save Image 🔔ED 元数据输入：
-  used_seed      ← LoRA Random Selector ED.SEED      (INT)
-  selected_loras ← LoRA Random Selector ED.SELECTED  (STRING)
-  lora_pipe      ← LoRA Random Selector ED.LORA_PIPE (或 Normalizer.LORA_PIPE)
-  info           ← LoRA Random Selector ED.INFO（可再与 Normalizer.INFO 合并后用 Text Concatenate 传入）
+Save Image 🔔ED：
+  output_folder  = MOSS/%date:yyyy-MM-dd%
+  filename_prefix = moss_%date:HHmmss%（或直接 ComfyUI）
+  used_seed      ← LoRA Random Selector ED.SEED
+  selected_loras ← LoRA Random Selector ED.SELECTED
+  lora_pipe      ← LoRA Random Selector ED.LORA_PIPE（或 Normalizer.LORA_PIPE）
+  info           ← Selector.INFO / Normalizer.INFO（可用 Text Concatenate 合并）
+  positive_prompt / negative_prompt / model_name ← 可选覆盖
+
+回顾图片：
+  Load Image with LoRA Info 💬ED.image → INFO / SEED / SELECTED_LORAS / ALL_LORAS → ShowText / PreviewAny
 ```
 
-回顾图片：在 **Load Image 💬ED** 选择已保存的图片，接 `ShowText` / `PreviewAny` 查看 `INFO`、`SELECTED_LORAS`、`ALL_LORAS`，或把 `SEED` 接回节点/文件名；用其它查看器（如 Image Saver 的 `Load Image with Metadata`）能看到 `parameters` 摘要。
+## 6. 限制
 
-## 4. 限制
-
-- `parameters` 是摘要格式（`Steps: 0, Sampler: N/A` 为占位），不包含完整正向/负向提示词；需要 A1111 全量参数时请继续使用 Image Saver 节点。
-- 回退解析 `prompt` 只能得到保存时写入的源强度；运行时随机/归一化后的最终强度必须靠 `ed_all_loras` / `ed_selected_loras` / `ed_lora_info`。
-- 仅 PNG 保存上述自定义文本块；JPEG/WebP 未扩展。
+- `parameters` 的正向/反向提示词来自静态 prompt 图上的节点值；纯运行时动态文本（如 LLM 生成结果未写回图）需用 `positive_prompt` / `negative_prompt` 覆盖。
+- Civitai 资源自动链接依赖文件名能找到对应文件并计算 AutoV2 哈希；缺失文件仍写 `Model:` / LoRA 名但无哈希，无法自动匹配版本。
+- `Civitai resources:`（modelVersionId/AIR）未写入；若需要可另行基于 `.civitai.info` 扩展。AutoV2 哈希与 `Lora hashes`/`Hashes` 已按 Civitai / A1111 解析规则提供。
+- 回退解析 `prompt` 只能得到源强度；运行时随机/归一化后的最终强度必须靠 `ed_all_loras` / `ed_selected_loras` / `ed_lora_info`（即接上 `lora_pipe` 等输入）。
+- 自定义 `ed_*` 文本块仅写入 PNG；JPEG/WebP 未扩展。
