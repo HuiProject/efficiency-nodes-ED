@@ -1,8 +1,8 @@
-"""ED 独立性回归检查。使用 ComfyUI 内部 Python 运行：python.exe test_independence.py"""
+"""ED 独立性回归检查。在插件目录运行：python -m unittest tests.test_independence"""
 from pathlib import Path
 import ast
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_PATHS = ("efficiency-nodes-comfyui", "rgthree-comfy", "ComfyUI-Impact-Pack")
 
 

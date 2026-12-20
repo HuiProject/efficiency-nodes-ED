@@ -132,6 +132,5 @@ Applied LoRAs:
 ## 测试
 
 ```powershell
-$env:PYTHONPATH = "I:\ComfyUI\ComfyUI"
-I:\ComfyUI\python\python.exe -m unittest test_lora_weight_normalizer_ed -v   # 在 efficiency-nodes-ED 目录运行
+I:\ComfyUI\python\python.exe -m unittest tests.test_lora_weight_normalizer_ed -v   # 在 efficiency-nodes-ED 目录运行
 ```

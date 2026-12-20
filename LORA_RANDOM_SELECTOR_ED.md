@@ -224,11 +224,10 @@ Applied LoRAs:
 ## 测试
 
 ```powershell
-$env:PYTHONPATH = "I:\ComfyUI\ComfyUI"
-I:\ComfyUI\python\python.exe -m unittest test_lora_random_selector_ed test_lora_weight_normalizer_ed test_lora_metadata_ed -v
+I:\ComfyUI\python\python.exe -m unittest tests.test_lora_random_selector_ed tests.test_lora_weight_normalizer_ed tests.test_lora_metadata_ed -v
 ```
 
-`test_lora_random_selector_ed.py` 覆盖：舍入别名/半进位、范围解析与夹取/交换、固定与随机 seed、独占抽样与栈顺序、
+`tests/test_lora_random_selector_ed.py` 覆盖：舍入别名/半进位、范围解析与夹取/交换、固定与随机 seed、独占抽样与栈顺序、
 槽位范围映射、线性管道锁（排除行不随机且保持管道归一化强度；关闭过滤时全部可随机；删除模式保留锁定行）、旧接线
 回退（下游 Normalizer 保留源强度、同源并线基线）、`SEED` / `SELECTED` 输出、保留删除语义与 INFO 文本、
 节点契约与集成调用。

@@ -49,10 +49,11 @@ Impact Pack、Impact Subpack、SUPIR、TIPO、A8R8 和旧版 Efficiency KSampler
 
 ## 验证
 
-使用 `I:\ComfyUI\python\python.exe` 执行：
+测试统一位于 `tests/` 目录。使用 `I:\ComfyUI\python\python.exe` 执行：
 
 ```powershell
-python.exe -m unittest discover -s ComfyUI\custom_nodes\efficiency-nodes-ED -p test_*.py
+python.exe -m unittest discover -s ComfyUI\custom_nodes\efficiency-nodes-ED\tests -t ComfyUI\custom_nodes\efficiency-nodes-ED -p "test_*.py"
 ```
 
-`test_independence.py` 防止重新引入外部工具包导入、外部安装脚本路径和 rgthree Power Loader 继承。
+也可在插件目录执行 `python -m unittest discover -s tests -t . -p "test_*.py"`。
+`install.py` 自检根目录与 `core/`、`js/` 中的必需文件；`tests/test_independence.py` 防止重新引入外部工具包导入、外部安装脚本路径和 rgthree Power Loader 继承。

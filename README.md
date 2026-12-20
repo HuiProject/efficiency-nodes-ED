@@ -841,6 +841,9 @@
 2. After installation > restart >
    Run <code>ComfyUI\custom_nodes\efficiency-nodes-ED\start.bat</code>
 
+3. Optional self-check: `install.py` verifies the plugin's required files (core nodes, LoRA nodes, frontend `js`, etc.) and does not depend on other custom node packages; tests live in `tests/` and can be run from the plugin folder with
+   `python -m unittest discover -s tests -t . -p "test_*.py"`.
+
 　
 
 ## ***How to fix errors***

@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 
-MODULE_PATH = Path(__file__).resolve().parent / "tools" / "migrate_legacy_efficiency_workflow.py"
+MODULE_PATH = Path(__file__).resolve().parents[1] / "tools" / "migrate_legacy_efficiency_workflow.py"
 SPEC = importlib.util.spec_from_file_location("ed_legacy_migrator", MODULE_PATH)
 MIGRATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MIGRATOR)

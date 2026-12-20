@@ -1,6 +1,14 @@
+import sys
+from pathlib import Path
 import unittest
 
-from efficiency_nodes_ED import KSampler_ED
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+COMFY_ROOT = PLUGIN_ROOT.parents[1]
+for path in (PLUGIN_ROOT, COMFY_ROOT):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from efficiency_nodes_ED import KSampler_ED  # noqa: E402
 
 
 class TestKSamplerEDMaskDetailerSettings(unittest.TestCase):

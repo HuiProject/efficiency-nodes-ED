@@ -843,6 +843,9 @@
 2. 安装后 > 重启 >
    运行 <code>ComfyUI\custom_nodes\efficiency-nodes-ED\start.bat</code>
 
+3. 安装自检（可选）：`install.py` 会校验插件自带的必需文件（核心节点、LoRA 节点、前端 `js` 等），不依赖其他自定义节点包；测试位于 `tests/`，可在插件目录运行
+   `python -m unittest discover -s tests -t . -p "test_*.py"`。
+
 　
 
 ## ***错误修复方法***

@@ -857,6 +857,9 @@
 2. 설치 후 > 리스타트 >
    <code>ComfyUI\custom_nodes\efficiency-nodes-ED\start.bat</code> 실행
 
+3. 설치 자체 점검(선택): `install.py`는 플러그인 필수 파일(코어 노드, LoRA 노드, 프론트엔드 `js` 등)을 확인하며 다른 커스텀 노드 패키지에 의존하지 않습니다. 테스트는 `tests/`에 있으며 플러그인 폴더에서
+   `python -m unittest discover -s tests -t . -p "test_*.py"`로 실행할 수 있습니다.
+
 　
 
 ## ***에러 발생시 해결법***
