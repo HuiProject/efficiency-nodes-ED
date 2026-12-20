@@ -720,6 +720,11 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertEqual(locks["excluded_names"], ["Moss\\accel_4step.safetensors"])
         self.assertEqual(locks["excluded_strengths"],
                          {"moss\\accel_4step.safetensors": 0.5})
+        self.assertEqual(locks["source_strengths"], {
+            "moss\\accel_4step.safetensors": 1.0,
+            "moss\\style_a.safetensors": 0.6,
+            "moss\\style_b.safetensors": 0.4,
+        })
 
         # blend mode: included rows are merged into the blended LoRA, so the
         # emitted pipe only carries the fixed excluded rows.
@@ -774,6 +779,12 @@ class TestEDLoraNormalizer(unittest.TestCase):
         self.assertEqual(new_pipe.ed_locks["source_node"], "1596")
         self.assertEqual(new_pipe.ed_locks["excluded_keys"],
                          ["moss\\accel_4step.safetensors"])
+        # 预归一化原强度随锁元数据传给下游 Selector 的 apply_normalizer。
+        self.assertEqual(new_pipe.ed_locks["source_strengths"], {
+            "moss\\accel_4step.safetensors": 1.0,
+            "moss\\style_a.safetensors": 0.6,
+            "moss\\style_b.safetensors": 0.4,
+        })
 
 
 if __name__ == "__main__":

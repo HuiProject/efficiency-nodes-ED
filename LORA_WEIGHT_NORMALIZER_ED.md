@@ -39,7 +39,7 @@ Power Loader 的 `LORA_PIPE`，不要移除 Power Loader。
 |---|---|
 | `MODEL` | 归一化/合并后的模型 |
 | `INFO` | 与 Star 节点同风格的应用明细文本（含缩放系数、排除行、逐行前后强度） |
-| `LORA_PIPE` | `ED_LORA_PIPE`，携带最终有效强度与排除行锁定信息（`ed_locks`：`excluded_keys` / `excluded_names` / `excluded_strengths` / `source_node` / `mode`）。`normalize` 模式：全部行按原顺序输出 `(name, applied, clip)`（参与行=归一化 / 最低值映射 / 舍入后的强度；排除行=`原强度 × 倍率` 舍入后的强度）；`blend` 模式：参与行已合并进 `MODEL`，管道只携带固定的排除行（`applied` 强度）。下游 `LoRA Random Selector ED` 用锁定信息保证排除行不参与随机并固定保留；下游其它消费方（Context Big / XY Sweep / Save Image）可直接读取最终栈强度。 |
+| `LORA_PIPE` | `ED_LORA_PIPE`，携带最终有效强度与锁定信息（`ed_locks`：`excluded_keys` / `excluded_names` / `excluded_strengths` / `source_node` / `mode` / `source_strengths`，`source_strengths` 为进入 Normalizer 之前的每行原强度）。`normalize` 模式：全部行按原顺序输出 `(name, applied, clip)`（参与行=归一化 / 最低值映射 / 舍入后的强度；排除行=`原强度 × 倍率` 舍入后的强度）；`blend` 模式：参与行已合并进 `MODEL`，管道只携带固定的排除行（`applied` 强度）。下游 `LoRA Random Selector ED` 用锁定信息保证排除行不参与随机并固定保留；开启 `apply_normalizer` 时用 `source_strengths` 重建“归一化前的源栈 + 随机覆盖”再映射（避免对已映射强度二次计算导致 `min_strength_map` factor 恒为 1.0）。下游其它消费方（Context Big / XY Sweep / Save Image）可直接读取最终栈强度。 |
 
 ## 排除（exclude）语义
 

@@ -8,6 +8,7 @@ import os
 import sys
 import re
 import json
+import math
 import nodes
 import torch
 import numpy as np
@@ -1588,12 +1589,14 @@ class SaveImage_ED(nodes.SaveImage):
                 "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
                 }
 
-    RETURN_TYPES = ()
+    RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("IMAGE",)
     FUNCTION = "save_images"
     OUTPUT_NODE = True
     CATEGORY = "Efficiency Nodes/Image"
     DESCRIPTION = (
-        "保存图像到输出目录（RGTHREE_CONTEXT 或 IMAGE 输入）。output_folder 与 filename_prefix 分离；"
+        "保存图像到输出目录（RGTHREE_CONTEXT 或 IMAGE 输入），并同时把保存的 IMAGE 从输出口透传"
+        "给下游节点（预览 / 二次保存 / 后处理）。output_folder 与 filename_prefix 分离；"
         "可选元数据输入写入 PNG 文本块 ed_seed / ed_selected_loras / ed_all_loras / ed_lora_info。"
         "同时自动从执行中的 prompt 图提取提示词、Steps、CFG、Sampler、Scheduler、Seed、模型与 LoRA 行，"
         "生成 Civitai 可自动识别的 A1111 parameters（含 Model hash、Lora hashes、Hashes），"
@@ -1633,7 +1636,7 @@ class SaveImage_ED(nodes.SaveImage):
             images = image_opt
 
         if images is None:
-            return { "ui": { "images": list() } }
+            return { "ui": { "images": list() }, "result": (None,) }
 
         PromptServer.instance.send_sync("ed-node-feedback", {"node_id": unique_id, "widget_name": "play_sound", "type": "sound", "data": "play_sound"})
 
@@ -4462,9 +4465,10 @@ class LoRARandomSelectorED:
                     "default": False,
                     "tooltip": "与 XY Input: LoRA Sweep 的 apply_normalizer 同语义：默认 false 保持当前行为"
                                "（随机覆盖选中行强度，其余行保留管道基线；若上游是 Normalizer，其归一化已生效）。"
-                               "true 时（参数栏高亮黄色）在随机覆盖之后再次套用工作流中 LoRA Weight Normalizer ED 的设置："
-                               "排除行按源强度 × 行倍率（若输入管道已由 Normalizer 输出则倍率视为已应用，不再重复乘），"
-                               "Normalize 行按 target_weight / min_strength_map / rounding 重新映射；"
+                               "true 时（参数栏高亮黄色）把随机覆盖后的栈重新交给工作流中 LoRA Weight Normalizer ED 映射："
+                               "线性接线（Normalizer → Selector）时用 Normalizer 记录在 LORA_PIPE 锁元数据里的"
+                               "归一化前原强度重建栈，选中行用随机强度覆盖，再按 min_strength_map / target_weight / "
+                               "rounding 映射一次（排除行固定在已应用的锁定强度，不重复乘倍率）；"
                                "也可直接从 Power Loader 接 Selector，由本节点独立完成归一化。",
                 }),
                 "use_normalizer_excludes": ("BOOLEAN", {
@@ -4517,8 +4521,9 @@ class LoRARandomSelectorED:
         "线性接在 LoRA Weight Normalizer ED 之后时（Normalizer → Selector），"
         "自动读取其 LORA_PIPE 锁定信息：排除行不参与随机并保留归一化后的固定强度，"
         "其他行保留管道强度作为基线；use_normalizer_excludes 关闭时全部启用行可随机。"
-        "apply_normalizer=True 时（同 XY Sweep 开关）在随机覆盖后再次应用 LoRA Weight Normalizer ED 的"
-        "归一化 / 最低值映射 / 排除倍率 / 舍入规则（输入管道已归一化时不再重复乘排除倍率）。"
+        "apply_normalizer=True 时（同 XY Sweep 开关）把随机覆盖后的栈重新按 LoRA Weight Normalizer ED 映射"
+        "（线性接在 Normalizer 之后时用锁元数据里的归一化前原强度重建栈，选中行以随机强度覆盖，"
+        "因此 min_strength_map / target_weight 会真实映射随机强度；排除行不重复乘倍率）。"
         "输出已应用随机 LoRA 的 MODEL、新 LORA_PIPE、INFO、本次实际使用的 SEED (INT) "
         "与抽中行强度列表 SELECTED (STRING，name: strength 每行一条)。"
     )
@@ -4760,14 +4765,70 @@ class LoRARandomSelectorED:
                 else:
                     norm_multipliers = dict(bound.get("excluded_multipliers") or {})
                 norm_cfg["excluded_multipliers"] = dict(norm_multipliers)
-                baseline_strengths = {
-                    normalize_name(name): float(strength)
-                    for name, strength, _clip in pipe.stack
-                }
-                baseline_source = (
-                    f"LoRA Weight Normalizer #{norm_source} "
-                    "(apply_normalizer=True; pre-normalization pipe strengths)"
-                )
+                # apply_normalizer=True 的基线：若输入管道来自上游 Normalizer（带 ed_locks），
+                # 优先使用锁里记录的 **pre-normalization 原强度**（source_strengths）重建
+                # “如果把随机强度直接交给 Power Loader，Normalizer 会算出什么”的映射；
+                # 否则 pipe.stack 已是归一化后的值，min_strength_map 的锚点会等于映射值，
+                # 导致 factor 恒为 1.0、随机强度原样落下（apply_normalizer 形同虚设）。
+                # 排除行保持在管道中已应用（锁定）的强度，倍率按 1.0 不重复乘。
+                lock_sources = pipe_locks.get("source_strengths") if pipe_locks_valid else None
+                lock_excluded = pipe_locks.get("excluded_strengths") if pipe_locks_valid else None
+                source_baseline = {}
+                matched_sources = 0
+                if isinstance(lock_sources, dict) and lock_sources:
+                    for name, strength, _clip in pipe.stack:
+                        key = normalize_name(name)
+                        if key in excluded_keys:
+                            locked_value = (
+                                lock_excluded.get(key)
+                                if isinstance(lock_excluded, dict) else None
+                            )
+                            try:
+                                value = (
+                                    float(locked_value)
+                                    if locked_value is not None else float(strength)
+                                )
+                            except (TypeError, ValueError):
+                                value = float(strength)
+                            if not math.isfinite(value):
+                                value = float(strength)
+                            source_baseline[key] = value
+                            continue
+                        raw_source = lock_sources.get(key)
+                        try:
+                            value = float(raw_source) if raw_source is not None else None
+                        except (TypeError, ValueError):
+                            value = None
+                        if value is not None and math.isfinite(value):
+                            source_baseline[key] = value
+                            matched_sources += 1
+                        else:
+                            source_baseline[key] = float(strength)
+                if matched_sources:
+                    baseline_strengths = source_baseline
+                    baseline_source = (
+                        f"LoRA Weight Normalizer #{norm_source} "
+                        "(apply_normalizer=True; pre-normalization Power Loader source strengths)"
+                    )
+                    print(
+                        "[ED-CORE] LoRA Random Selector apply_normalizer uses pre-normalization "
+                        f"source strengths from LORA_PIPE lock metadata "
+                        f"(rows={len(source_baseline)}, matched={matched_sources})"
+                    )
+                else:
+                    baseline_strengths = {
+                        normalize_name(name): float(strength)
+                        for name, strength, _clip in pipe.stack
+                    }
+                    baseline_source = (
+                        f"LoRA Weight Normalizer #{norm_source} "
+                        "(apply_normalizer=True; pipe strengths; source lock metadata unavailable)"
+                    )
+                    if pipe_locks_valid:
+                        print(
+                            "[ED-CORE] LoRA Random Selector apply_normalizer: LORA_PIPE lock has no "
+                            "source_strengths (older Normalizer output); mapping on pipe strengths"
+                        )
                 print(
                     f"[ED-CORE] LoRA Random Selector apply_normalizer=True source=#{norm_source} "
                     f"mode={bound.get('mode')} min_map={float(bound.get('min_strength_map', 0.0)):.2f} "
@@ -5039,12 +5100,18 @@ class LoRARandomSelectorED:
             available_loras=getattr(pipe, "available_loras", []),
         )
         if pipe_locks_valid:
+            # 随机覆盖后管道强度已变化：source_strengths 更新为本次输出栈的强度，
+            # 排除行锁定强度保持上游 Normalizer 的已应用值，供下游再次 apply_normalizer 使用。
             new_pipe.ed_locks = {
                 "source_node": pipe_locks.get("source_node"),
                 "mode": pipe_locks.get("mode"),
                 "excluded_keys": list(pipe_locks.get("excluded_keys") or []),
                 "excluded_names": list(pipe_locks.get("excluded_names") or []),
                 "excluded_strengths": dict(pipe_locks.get("excluded_strengths") or {}),
+                "source_strengths": {
+                    normalize_name(name): float(strength)
+                    for name, strength, _clip in new_stack
+                },
             }
         print(
             f"[ED-CORE] LoRA Random Selector applied "

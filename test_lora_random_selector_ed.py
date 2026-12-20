@@ -1074,6 +1074,73 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertIn("apply_normalizer=True", report)
         self.assertTrue(out_pipe.ed_locks.get("excluded_keys"))
 
+    def test_apply_normalizer_linear_pipe_rebuilds_stack_from_source_strengths(self):
+        """Regression: linear Normalizer -> Selector with apply_normalizer=True.
+
+        The Normalizer's LORA_PIPE carries already-mapped strengths (min already
+        equals min_strength_map).  If the selector re-ran the Normalizer plan on
+        those mapped strengths the factor would be 1.0 and the random strengths
+        would never be mapped (0.2 -> 0.05, 0.4 -> 0.10 upstream, then random 1.0
+        stayed 1.0).  The lock metadata's pre-normalization source_strengths fix
+        that: random strengths replace source rows, then Normalizer maps once.
+        """
+        selector = self.module.LoRARandomSelectorED()
+        selector._apply_one = lambda model, name, strength: model
+        figz = "Moss\\figz_style-Moss.safetensors"
+        cine = "Moss\\cinevivid_mossV1.safetensors"
+        real = "Moss\\realistic_v1.safetensors"
+        extra = "Moss\\cinevivid_mossV2.safetensors"
+        normalized_pipe = EDLoraPipe(
+            "BASE", "CLIP", "NORM", "CLIP",
+            [(figz, 0.4, 0.0), (cine, 0.05, 0.0), (real, 0.10, 0.0), (extra, 0.05, 0.0)],
+            available_loras=self.pipe.available_loras,
+        )
+        normalized_pipe.ed_locks = {
+            "source_node": "5", "mode": "normalize",
+            "excluded_keys": [normalize_name(figz)],
+            "excluded_names": [figz],
+            "excluded_strengths": {normalize_name(figz): 0.4},
+            "source_strengths": {
+                normalize_name(figz): 0.8,
+                normalize_name(cine): 0.2,
+                normalize_name(real): 0.4,
+                normalize_name(extra): 0.2,
+            },
+        }
+        prompt = self._prompt()
+        prompt["5"]["inputs"]["min_strength_map"] = 0.05
+        with redirect_stdout(io.StringIO()):
+            _m, out_pipe, report, _seed, selected_out = selector.select_random(
+                normalized_pipe,
+                apply_normalizer=True,
+                use_normalizer_excludes=True,
+                lora_count=1,
+                rounding="1位小数点",
+                random_seed=2,
+                prompt=prompt,
+                my_unique_id="11",
+                model_1_s=1.0, model_1_e=1.0,
+            )
+        output_map = {name: strength for name, strength, _c in out_pipe.stack}
+        # Rebuilt sources: one of cine/real = random 1.0, real/cine/extra keep
+        # 0.4/0.2/0.2, so min source = 0.2 -> factor 0.05/0.2 = 0.25:
+        # selected 1.0 -> 0.25; cine 0.2 -> 0.05; real 0.4 -> 0.10;
+        # extra 0.2 -> 0.05; figz fixed 0.4.
+        selected_name = next(n for n in (cine, real) if abs(output_map[n] - 0.25) < 1e-9)
+        other_expected = 0.10 if selected_name == cine else 0.05
+        other_name = real if selected_name == cine else cine
+        self.assertAlmostEqual(output_map[selected_name], 0.25)
+        self.assertAlmostEqual(output_map[other_name], other_expected)
+        self.assertAlmostEqual(output_map[extra], 0.05)
+        self.assertAlmostEqual(output_map[figz], 0.4)
+        self.assertIn("pre-normalization Power Loader source strengths", report)
+        self.assertIn("Minimum Map Factor: 0.2500", report)
+        self.assertIn("Min Strength Mapping: 0.05", report)
+        self.assertEqual(selected_out, f"{selected_name}: 0.25")
+        # New locks carry the randomized pre-normalization sources for downstream.
+        self.assertAlmostEqual(out_pipe.ed_locks["source_strengths"][normalize_name(selected_name)], 1.0)
+        self.assertAlmostEqual(out_pipe.ed_locks["excluded_strengths"][normalize_name(figz)], 0.4)
+
     def test_apply_normalizer_min_strength_map_and_missing_config(self):
         selector = self.module.LoRARandomSelectorED()
         selector._apply_one = lambda model, name, strength: model

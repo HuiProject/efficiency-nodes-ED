@@ -526,15 +526,26 @@ def normalizer_pipe_locks(plan, source_node=None):
     Downstream ``LoRA Random Selector ED`` reads this metadata to keep the
     Normalizer's active excluded rows out of the random candidate pool (when
     ``use_normalizer_excludes`` is on) and fixed at their applied strengths.
+
+    ``source_strengths`` records every row's **pre-normalization** model
+    strength (the value that entered the Normalizer).  When the Selector has
+    ``apply_normalizer=True`` it rebuilds the Normalizer plan on
+    ``source_strengths`` (with the selected rows overridden by random values)
+    instead of on the already-mapped pipe strengths, so ``min_strength_map`` /
+    ``target_weight`` are applied exactly once to the randomized stack.
+    ``excluded_strengths`` keeps each excluded row's locked applied strength
+    (source x multiplier, rounded) so it is not multiplied twice.
     """
     plan = plan or {}
     excluded_keys = []
     excluded_names = []
     excluded_strengths = {}
+    source_strengths = {}
     for item in plan.get("items", []):
+        key = str(item.get("key"))
+        source_strengths[key] = float(item.get("source", 0.0))
         if not item.get("excluded"):
             continue
-        key = str(item.get("key"))
         excluded_keys.append(key)
         excluded_names.append(str(item.get("name")))
         excluded_strengths[key] = float(item.get("applied", 0.0))
@@ -544,6 +555,7 @@ def normalizer_pipe_locks(plan, source_node=None):
         "excluded_keys": excluded_keys,
         "excluded_names": excluded_names,
         "excluded_strengths": excluded_strengths,
+        "source_strengths": source_strengths,
     }
 
 

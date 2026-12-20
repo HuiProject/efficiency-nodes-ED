@@ -259,6 +259,10 @@ class TestEDImageMetadataNodes(unittest.TestCase):
     def test_save_image_ed_contract_and_metadata_round_trip(self):
         import torch
         cls = self.module.SaveImage_ED
+        self.assertEqual(cls.INPUT_TYPES()["required"], {})
+        self.assertEqual(cls.RETURN_TYPES, ("IMAGE",))
+        self.assertEqual(cls.RETURN_NAMES, ("IMAGE",))
+        self.assertTrue(cls.OUTPUT_NODE)
         types_map = cls.INPUT_TYPES()
         opts = types_map["optional"]
         self.assertIn("used_seed", opts)
@@ -445,13 +449,17 @@ class TestEDImageMetadataNodes(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 node.output_dir = tmp
+                input_images = torch.rand(1, 8, 8, 3)
                 result = node.save_images(
-                    image_opt=torch.rand(1, 8, 8, 3),
+                    image_opt=input_images,
                     filename_prefix="avatar",
                     output_folder="chars/hero",
                     prompt={"1": {"class_type": "Save Image 🔔ED", "inputs": {}}},
                     unique_id="10",
                 )
+                # Save Image 🔔ED also outputs the saved IMAGE for downstream nodes.
+                self.assertIn("result", result)
+                self.assertIs(result["result"][0], input_images)
                 image = result["ui"]["images"][0]
                 self.assertEqual(image["filename"].split("_")[0], "avatar")
                 path = os.path.join(tmp, image["subfolder"], image["filename"])

@@ -17,6 +17,8 @@ Scheduler、Seed、模型与 LoRA 哈希（AutoV2），因此 **Civitai Gallery 
 > 输入命名为 `used_seed` 而非 `seed`，避免 ComfyUI 自动追加 `control_after_generate`。
 > 新增 `output_folder` 作为第三个 widget 追加在旧控件之后，旧存档的 `filename_prefix` / `used_seed` 不会被错位。
 
+**输出**：`IMAGE` —— 把保存的图像 batch 原样透传给下游节点（可继续接 `Preview Image`、放大/后处理、或另一个保存节点）；同时仍作为输出节点保存文件并在前端显示缩略图。
+
 ## 2. Save Image 🔔ED：ED 元数据输入（可选，不接也可用）
 
 | 输入 | 类型 | 写入 / 用途 | 推荐接线 |
