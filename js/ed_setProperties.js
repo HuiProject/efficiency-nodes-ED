@@ -114,6 +114,20 @@ app.registerExtension({
 		// Save Image 🔔ED
 		if (nodeData.name === "Save Image 🔔ED") {
 			const onNodeCreated = nodeType.prototype.onNodeCreated;
+			const onConfigure = nodeType.prototype.onConfigure;
+			// 提示音默认关闭；加载旧存档后按实际 Play sound 属性同步标题图标（🔔=开 / 🔕=关）。
+			// 旧版本默认把 Play sound 写成 true 存进了工作流；首次加载旧存档（无迁移标记）
+			// 时迁移为关闭，之后用户在属性面板手动开启会被标记保留。
+			nodeType.prototype.onConfigure = function (info) {
+				const result = onConfigure ? onConfigure.apply(this, arguments) : undefined;
+				const props = this.properties || (this.properties = {});
+				if (!props["ED sound migrated"]) {
+					props["Play sound"] = false;
+				}
+				props["ED sound migrated"] = true;
+				this.edSyncSoundTitle?.(Boolean(props["Play sound"]));
+				return result;
+			};
 			// When the SaveImage node is created we want to override the serialization of the output name widget to run our S&R
 			nodeType.prototype.onNodeCreated = function () {
 				const result = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
@@ -123,7 +137,13 @@ app.registerExtension({
 					return applyTextReplacements(app, widget.value);
 				};
 
-				this.setProperty("Play sound", true);
+				this.edSyncSoundTitle = (enabled) => {
+					const title = String(this.title || "Save Image 🔔ED");
+					const updated = enabled ? title.replace("🔕", "🔔") : title.replace("🔔", "🔕");
+					if (updated && updated !== this.title) this.title = updated;
+				};
+
+				this.setProperty("Play sound", false);
 				this.setProperty("Sound Volume", 0.9);
 
 				this.playSound = () => {
@@ -140,12 +160,10 @@ app.registerExtension({
 				};				
  				this.onPropertyChanged = (property, value) => {
 					if (property == "Play sound"){
-						if (value == true)
-							this.title = this.title.replace('🔕', '🔔');
-						else
-							this.title = this.title.replace('🔔', '🔕');
+						this.edSyncSoundTitle(Boolean(value));
 					}
-				};				
+				};
+				this.edSyncSoundTitle(Boolean(this.properties["Play sound"]));
 				return result;
 			};
 		}		

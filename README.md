@@ -586,7 +586,7 @@
     <img src="https://github.com/jags111/efficiency-nodes-comfyui/assets/43065065/8e730793-1c61-4152-90a7-343de68d16a6" width="300">
   </p>
   - Modified Save Image node with <code>context</code> input and audible notification.<p></p>
-  <li>Toggle sound in Properties Panel (Play sound, Sound Volume 0–1).<br>
+  <li>Toggle sound in Properties Panel (Play sound, Sound Volume 0–1; <b>Play sound is off by default</b>; the title shows <code>🔕ED</code> when off and <code>🔔ED</code> when on; older saved workflows migrate the legacy default-on value to off on first load, and a later manual enable is kept).<br>
     <img src="https://github.com/jags111/efficiency-nodes-comfyui/assets/43065065/946fcc7f-6a06-4377-bfde-4516d616bd55" width="500"><br>
   </li>
   <p></p>

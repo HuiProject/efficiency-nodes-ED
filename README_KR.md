@@ -587,7 +587,7 @@
     <img src="https://github.com/jags111/efficiency-nodes-comfyui/assets/43065065/8e730793-1c61-4152-90a7-343de68d16a6" width="300">
   </p>
   - Save Image에 <code>context</code>입력을 추가하고 이미지를 입력 받으면 종소리가 들리게 수정한 노드.<p></p>
-  <li>Properties Panel에서 <code>Play sound, Sound Volume</code>으로 종소리를 끄고 켜거나 음량을 조절할 수 있다. (음량 범위:0 ~ 1)<br>
+  <li>Properties Panel에서 <code>Play sound, Sound Volume</code>으로 종소리를 끄고 켜거나 음량을 조절할 수 있다. (음량 범위:0 ~ 1; <b><code>Play sound</code>는 기본 꺼짐</b>, 제목 <code>🔕ED</code>=꺼짐 / <code>🔔ED</code>=켜짐; 구버전 워크플로는 처음 불러올 때 기존 기본값(켜짐)을 꺼짐으로 마이그레이션하며 이후 수동으로 켠 값은 유지)<br>
     <img src="https://github.com/jags111/efficiency-nodes-comfyui/assets/43065065/946fcc7f-6a06-4377-bfde-4516d616bd55" width="500"><br>
   </li>
   <p></p>

@@ -588,7 +588,7 @@
     <img src="https://github.com/jags111/efficiency-nodes-comfyui/assets/43065065/8e730793-1c61-4152-90a7-343de68d16a6" width="300">
   </p>
   - 修改版 Save Image 节点，带有 <code>context</code> 输入与声音提醒。<p></p>
-  <li>在属性面板中切换声音（Play sound、Sound Volume 0–1）。<br>
+  <li>在属性面板中切换声音（Play sound、Sound Volume 0–1；<b>Play sound 默认关闭</b>，标题 <code>🔕ED</code> 表示关闭、<code>🔔ED</code> 表示开启；旧存档首次加载会把旧默认的开启迁移为关闭，之后手动开启会被保留）。<br>
     <img src="https://github.com/jags111/efficiency-nodes-comfyui/assets/43065065/946fcc7f-6a06-4377-bfde-4516d616bd55" width="500"><br>
   </li>
   <p></p>
