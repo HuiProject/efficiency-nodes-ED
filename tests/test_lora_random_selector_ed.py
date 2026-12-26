@@ -467,7 +467,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertIn("model_1_s", types["optional"])
         self.assertIn("model_1_e", types["optional"])
         self.assertEqual(cls.RETURN_TYPES,
-                         ("MODEL", "ED_LORA_PIPE", "STRING", "INT", "STRING"))
+                         ("MODEL", "ED_LORA_PIPE", "STRING", "STRING", "STRING"))
         self.assertEqual(cls.RETURN_NAMES,
                          ("MODEL", "LORA_PIPE", "INFO", "SEED", "SELECTED"))
         self.assertIn("my_unique_id", types["hidden"])
@@ -781,8 +781,8 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
             self.stack, 2, [(1, 0.2, 0.4), (2, 0.6, 0.8)],
             rounding="1位小数点", seed=7,
         )
-        self.assertEqual(seed_out, 7)
-        self.assertIsInstance(seed_out, int)
+        self.assertEqual(seed_out, "7")
+        self.assertIsInstance(seed_out, str)
         lines = selected_out.split("\n")
         self.assertEqual(lines, [
             f"{item['name']}: {item['strength']:.1f}"
@@ -795,7 +795,9 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
                 rounding="1位小数点", random_seed=0,
                 model_1_s=0.5, model_1_e=0.5,
             )
-        self.assertGreater(fresh_seed, 0)
+        self.assertIsInstance(fresh_seed, str)
+        self.assertTrue(fresh_seed.isdigit())
+        self.assertGreater(int(fresh_seed), 0)
         fresh_name, fresh_strength = fresh_selected.split(": ")
         self.assertIn(fresh_name, [name for name, _s, _c in self.stack])
         self.assertEqual(fresh_strength, "0.5")
@@ -845,7 +847,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         other = next(name for name in candidates if name != selected[0])
         self.assertEqual(output_map[other], 2.5)
-        self.assertEqual(seed_out, 2)
+        self.assertEqual(seed_out, "2")
         self.assertEqual(selected_out, f"{selected[0]}: 0.3")
         self.assertIn("Normalizer Exclude Filter: on (LoRA Weight Normalizer #1596, pipe lock)", report)
         self.assertIn("Normalizer Exclude Source: LORA_PIPE lock metadata", report)
@@ -1027,7 +1029,7 @@ class TestEDLoraRandomSelectorNode(unittest.TestCase):
         self.assertEqual(out_pipe.ed_locks["excluded_keys"],
                          [normalize_name("Moss\\figz_style-Moss.safetensors")])
         self.assertAlmostEqual(out_pipe.ed_locks["excluded_strengths"][normalize_name("Moss\\figz_style-Moss.safetensors")], 0.4)
-        self.assertEqual(seed_out, 2)
+        self.assertEqual(seed_out, "2")
 
     def test_apply_normalizer_locked_pipe_does_not_reapply_excluded_multiplier(self):
         selector = self.module.LoRARandomSelectorED()

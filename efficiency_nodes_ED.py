@@ -133,6 +133,7 @@ try:
         format_strength as format_lora_strength,
         pipe_lora_rows as extract_pipe_lora_rows,
         prompt_lora_rows as extract_prompt_lora_rows,
+        parse_seed,
         expand_date_tokens as expand_ed_date_tokens,
     )
     from .ed_civitai_metadata import (
@@ -149,6 +150,7 @@ except ImportError:
         format_strength as format_lora_strength,
         pipe_lora_rows as extract_pipe_lora_rows,
         prompt_lora_rows as extract_prompt_lora_rows,
+        parse_seed,
         expand_date_tokens as expand_ed_date_tokens,
     )
     from ed_civitai_metadata import (
@@ -1564,10 +1566,10 @@ class SaveImage_ED(nodes.SaveImage):
                                        "旧版把目录也写在这里的存档（如 %date:yyyy-MM-dd%/%date:MM-dd%）"
                                        "在 output_folder 留空时会自动拆分为目录 + 文件名。",
                         }),
-                        "used_seed": ("INT", {
-                            "default": -1, "min": -1, "max": 0xffffffffffffffff, "step": 1,
-                            "tooltip": "ED 元数据 seed（ed_seed，-1 = 不写入）。建议连接 LoRA Random Selector ED 的 SEED。"
-                                       "A1111/Civitai 的 Seed 优先自动取工作流采样器 seed；无采样器时回退到本值。",
+                        "used_seed": ("STRING", {
+                            "default": "-1",
+                            "tooltip": "ED 元数据 seed 文本（ed_seed，-1/空 = 不写入）。建议连接 LoRA Random Selector ED 的 SEED（STRING）；"
+                                       "兼容旧版数字或数字字符串。A1111/Civitai 的 Seed 优先自动取工作流采样器 seed；无采样器时回退到本值。",
                         }),
                         "output_folder": ("STRING", {
                             "default": "",
@@ -1625,7 +1627,7 @@ class SaveImage_ED(nodes.SaveImage):
         return folder.strip("/"), name.strip("/")
 
     def save_images(self, context_opt=None, image_opt=None, filename_prefix="ComfyUI",
-                    used_seed=-1, output_folder="", lora_pipe=None, selected_loras=None,
+                    used_seed="-1", output_folder="", lora_pipe=None, selected_loras=None,
                     info=None, positive_prompt=None, negative_prompt=None, model_name=None,
                     prompt=None, extra_pnginfo=None, unique_id=None):
         images = None
@@ -1638,6 +1640,7 @@ class SaveImage_ED(nodes.SaveImage):
         if images is None:
             return { "ui": { "images": list() }, "result": (None,) }
 
+        seed_value = parse_seed(used_seed)
         PromptServer.instance.send_sync("ed-node-feedback", {"node_id": unique_id, "widget_name": "play_sound", "type": "sound", "data": "play_sound"})
 
         height = int(images[0].shape[0])
@@ -1677,7 +1680,7 @@ class SaveImage_ED(nodes.SaveImage):
             or generation.get("seed") is not None
         )
         ed_has_input = bool(
-            (used_seed is not None and int(used_seed) >= 0)
+            seed_value >= 0
             or (selected_loras or "").strip()
             or (info or "").strip()
             or lora_pipe is not None
@@ -1685,7 +1688,7 @@ class SaveImage_ED(nodes.SaveImage):
         parameters_text = None
         if civitai_has_info or ed_has_input:
             parameters_text = build_civitai_parameters(
-                generation, width, height, fallback_seed=used_seed
+                generation, width, height, fallback_seed=seed_value
             )
             print(
                 f"[ED-CIVITAI] seed={generation.get('seed')} steps={generation.get('steps')} "
@@ -1695,7 +1698,7 @@ class SaveImage_ED(nodes.SaveImage):
             )
 
         extra_chunks, has_metadata = build_lora_metadata(
-            seed=used_seed,
+            seed=seed_value,
             selected_loras=selected_loras or "",
             lora_pipe=lora_pipe,
             all_loras_text=all_loras_text,
@@ -4511,7 +4514,7 @@ class LoRARandomSelectorED:
             },
         }
 
-    RETURN_TYPES = ("MODEL", "ED_LORA_PIPE", "STRING", "INT", "STRING")
+    RETURN_TYPES = ("MODEL", "ED_LORA_PIPE", "STRING", "STRING", "STRING")
     RETURN_NAMES = ("MODEL", "LORA_PIPE", "INFO", "SEED", "SELECTED")
     FUNCTION = "select_random"
     CATEGORY = "Efficiency Nodes/Loaders"
@@ -4524,7 +4527,7 @@ class LoRARandomSelectorED:
         "apply_normalizer=True 时（同 XY Sweep 开关）把随机覆盖后的栈重新按 LoRA Weight Normalizer ED 映射"
         "（线性接在 Normalizer 之后时用锁元数据里的归一化前原强度重建栈，选中行以随机强度覆盖，"
         "因此 min_strength_map / target_weight 会真实映射随机强度；排除行不重复乘倍率）。"
-        "输出已应用随机 LoRA 的 MODEL、新 LORA_PIPE、INFO、本次实际使用的 SEED (INT) "
+        "输出已应用随机 LoRA 的 MODEL、新 LORA_PIPE、INFO、本次实际使用的 SEED (STRING，可直接拼接文件名/显示) "
         "与抽中行强度列表 SELECTED (STRING，name: strength 每行一条)。"
     )
 
@@ -5080,7 +5083,7 @@ class LoRARandomSelectorED:
                 f"selected_final={selected_text!r} kept_stack={len(new_stack)} "
                 f"pipe_fingerprint={new_pipe.fingerprint}"
             )
-            return (model_out, new_pipe, report, int(plan["seed"]), selected_text)
+            return (model_out, new_pipe, report, str(int(plan["seed"])), selected_text)
 
         # 未启用 apply_normalizer：沿用原有应用逻辑。
         model_out = base_model
@@ -5124,7 +5127,7 @@ class LoRARandomSelectorED:
             f"kept_stack={len(new_stack)} pipe_fingerprint={new_pipe.fingerprint}"
         )
         selected_text = format_random_selected_loras(plan)
-        return (model_out, new_pipe, report, int(plan["seed"]), selected_text)
+        return (model_out, new_pipe, report, str(int(plan["seed"])), selected_text)
 
 NODE_CLASS_MAPPINGS = {
     #ED

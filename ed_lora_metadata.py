@@ -74,7 +74,8 @@ def format_pipe_loras(lora_pipe):
     return format_lora_lines(pipe_lora_rows(lora_pipe))
 
 
-def _parse_seed(value):
+def parse_seed(value):
+    """Parse a seed value (INT or numeric STRING; -1/empty -> -1)."""
     if value in (None, ""):
         return -1
     try:
@@ -136,7 +137,7 @@ def build_metadata(seed=-1, selected_loras="", lora_pipe=None, info="",
     behaviour (only prompt/workflow chunks).
     """
     chunks = {}
-    seed_value = _parse_seed(seed)
+    seed_value = parse_seed(seed)
     selected_lines = _clean_lines(selected_loras)
     if all_loras_text is not None:
         all_lines = _clean_lines(all_loras_text)
@@ -190,7 +191,7 @@ def read_metadata_from_info(info):
     ``lora_info`` (plain strings, empty when absent).
     """
     info = info or {}
-    seed = _parse_seed(info.get(ED_SEED_KEY))
+    seed = parse_seed(info.get(ED_SEED_KEY))
     if seed < 0:
         seed = seed_from_parameters(info.get("parameters", ""))
     return {

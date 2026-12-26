@@ -108,7 +108,7 @@ Power Loader 原始强度。
 | `MODEL` | `MODEL` | 从 `pipe.base_model` 应用最终保留行后的模型（抽中行=随机强度；其余行=管道基线强度）。仅模型侧；CLIP 未改动。 |
 | `LORA_PIPE` | `ED_LORA_PIPE` | 新管道：`base_model`/`base_clip` 保留原值；`stack` 按原顺序包含保留行的最终强度（抽中行=随机值，其他行=基线，clip=0）；`remove_unselected_loras=true` 时只含抽中行 + 固定排除行。若输入管道带 `ed_locks`，会继续携带。可接 `Context Big.lora_pipe`、`Save Image 🔔ED.lora_pipe` 或 `XY Input: LoRA Sweep 💬ED`。 |
 | `INFO` | `STRING` | 报告：`Seed`（fixed/fresh）、`Strength Rounding`、`Baseline Strength Source (other LoRAs)`、`Normalizer Exclude Filter` / `Normalizer Exclude Source`、候选与过滤后数量、`Selected (strength overridden by random)`、`Preserved Other LoRAs`、`Fixed Excluded LoRAs`、`Removed LoRAs`（删除模式）与 warning。 |
-| `SEED` | `INT` | 本次运行实际使用的 seed（`random_seed=0` 时就是运行时随机得到的整数；填回 `random_seed` 可复现）。可直接接 **Save Image 🔔ED.used_seed**、`ShowText` 或文件名拼接。 |
+| `SEED` | `STRING` | 本次运行实际使用的 seed 文本（`random_seed=0` 时就是运行时随机得到的整数转成的字符串；填回 `random_seed` 可复现）。可直接接 **Save Image 🔔ED.used_seed**、`ShowText` 或文件名拼接（无需 Any to String）。 |
 | `SELECTED` | `STRING` | 抽中的 LoRA 与强度，`name: strength` 每行一条；无抽中时为空字符串。`apply_normalizer=false` 时为随机采样后按 `rounding` 舍入的强度；`apply_normalizer=true`（normalize 模式）时为经过 Normalizer 映射后的**最终应用强度**（与 `MODEL` 一致）；blend 模式仍显示采样值。可直接接 **Save Image 🔔ED.selected_loras**。 |
 
 ## apply_normalizer（与 XY Sweep 同语义）
@@ -188,7 +188,7 @@ Applied LoRAs:
 
 ## 与 Save Image / Load Image 元数据配合
 
-- `Selector.SEED (INT)` → `Save Image 🔔ED.used_seed`
+- `Selector.SEED (STRING)` → `Save Image 🔔ED.used_seed`
 - `Selector.SELECTED (STRING)` → `Save Image 🔔ED.selected_loras`
 - `Selector.LORA_PIPE`（或 `Normalizer.LORA_PIPE`）→ `Save Image 🔔ED.lora_pipe`（写 `ed_all_loras`）
 - `Selector.INFO` / `Normalizer.INFO` → `Save Image 🔔ED.info`（写 `ed_lora_info`）

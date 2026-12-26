@@ -11,7 +11,7 @@ Scheduler、Seed、模型与 LoRA 哈希（AutoV2），因此 **Civitai Gallery 
 | 输入 | 默认 | 说明 |
 |---|---|---|
 | `filename_prefix` | `ComfyUI` | **文件名部分**（不含目录；支持 `%date:yyyy-MM-dd%` 等占位符）。旧版把目录写在 `filename_prefix` 里（例如 `%date:yyyy-MM-dd%/%date:MM-dd%`）的存档，在 `output_folder` 留空时会自动拆分为「目录 + 文件名」，保持旧路径；`output_folder` 已填时会丢弃 `filename_prefix` 中的目录部分。 |
-| `used_seed` | `-1` | ED 元数据 seed（`ed_seed`，`-1` = 不写入）。建议连接 `LoRA Random Selector ED.SEED`。A1111/Civitai `Seed:` 优先自动取工作流采样器 seed；无采样器时回退到本值。 |
+| `used_seed` | `"-1"` | ED 元数据 seed 文本（`ed_seed`，`-1`/空 = 不写入；兼容数字与数字字符串）。建议连接 `LoRA Random Selector ED.SEED`（STRING）。A1111/Civitai `Seed:` 优先自动取工作流采样器 seed；无采样器时回退到本值。 |
 | `output_folder` | 空 | **保存子文件夹**（位于 ComfyUI `output` 目录下；留空 = 根目录；支持 `%date:...%` 占位符与多级子目录，如 `MOSS/%date:yyyy-MM-dd%`）。 |
 
 > 输入命名为 `used_seed` 而非 `seed`，避免 ComfyUI 自动追加 `control_after_generate`。
@@ -23,7 +23,7 @@ Scheduler、Seed、模型与 LoRA 哈希（AutoV2），因此 **Civitai Gallery 
 
 | 输入 | 类型 | 写入 / 用途 | 推荐接线 |
 |---|---|---|---|
-| `used_seed` | `INT` | `ed_seed`；Civitai `Seed:` 兜底 | `LoRA Random Selector ED.SEED` |
+| `used_seed` | `STRING` | `ed_seed`；Civitai `Seed:` 兜底（内部解析为整数） | `LoRA Random Selector ED.SEED` |
 | `lora_pipe` | `ED_LORA_PIPE` | `ed_all_loras`（最终强度） + Civitai LoRA 列表/哈希（优先于 prompt 自动解析） | `Selector.LORA_PIPE` 或 `Normalizer.LORA_PIPE` |
 | `selected_loras` | `STRING` (forceInput) | `ed_selected_loras` | `Selector.SELECTED` |
 | `info` | `STRING` (forceInput) | `ed_lora_info` | `Selector.INFO` / `Normalizer.INFO` |
@@ -67,7 +67,7 @@ Steps: 4, Sampler: Euler, Schedule type: simple, CFG scale: 1, Seed: 97664287491
 | `IMAGE` | `IMAGE` | 打开的图像（可直接继续处理/预览） |
 | `MASK` | `MASK` | 图像 alpha 通道（若有） |
 | `INFO` | `STRING` | `ed_lora_info` 原文；缺失时自动汇总为 `=== IMAGE LORA INFO ===`（Seed / Selected LoRAs / All LoRAs） |
-| `SEED` | `INT` | `ed_seed` → A1111 `parameters` 的 `Seed:` → 内嵌 prompt 采样器 seed；未知为 `-1`。注意：Selector `random_seed=0` 的选择器 seed 只在保存时接了 `Selector.SEED → Save.used_seed` 才会写入 `ed_seed`；否则读到的是采样器 seed。 |
+| `SEED` | `INT` | `ed_seed` → A1111 `parameters` 的 `Seed:` → 内嵌 prompt 采样器 seed；未知为 `-1`。注意：Selector `random_seed=0` 的选择器 seed 只在保存时接了 `Selector.SEED (STRING) → Save.used_seed` 才会写入 `ed_seed`；否则读到的是采样器 seed。 |
 | `SELECTED_LORAS` | `STRING` | `ed_selected_loras` → 从 `ed_lora_info` 的 `Selected (strength overridden by random):` 段解析 `name: strength`；无则空 |
 | `ALL_LORAS` | `STRING` | `ed_all_loras` → 内嵌 API `prompt` 中相关 Power Loader / LoraLoader / LoRA Stacker 行（仅源强度）→ A1111 `parameters` 的 `<lora:...>` 标签 |
 

@@ -267,7 +267,8 @@ class TestEDImageMetadataNodes(unittest.TestCase):
         opts = types_map["optional"]
         self.assertIn("used_seed", opts)
         self.assertNotIn("seed", opts)
-        self.assertEqual(opts["used_seed"][1]["default"], -1)
+        self.assertEqual(opts["used_seed"][0], "STRING")
+        self.assertEqual(opts["used_seed"][1]["default"], "-1")
         self.assertIn("lora_pipe", opts)
         self.assertIn("selected_loras", opts)
         self.assertTrue(opts["selected_loras"][1].get("forceInput"))
@@ -303,7 +304,7 @@ class TestEDImageMetadataNodes(unittest.TestCase):
                 result = node.save_images(
                     image_opt=torch.rand(1, 8, 8, 3),
                     filename_prefix="ed_meta_test",
-                    used_seed=364974507,
+                    used_seed="364974507",
                     lora_pipe=pipe,
                     selected_loras="Moss\\figz_style-Moss.safetensors: 0.5",
                     info="=== LoRA RANDOM SELECTOR ===",
@@ -349,6 +350,10 @@ class TestEDImageMetadataNodes(unittest.TestCase):
                 result2 = node2.save_images(
                     image_opt=torch.rand(1, 8, 8, 3),
                     filename_prefix="ed_meta_test_plain",
+                    used_seed=None,
+                    lora_pipe=None,
+                    selected_loras=None,
+                    info=None,
                     prompt={"1": {"class_type": "Save Image 🔔ED", "inputs": {}}},
                     extra_pnginfo={"workflow": {"nodes": []}},
                     unique_id="100",
